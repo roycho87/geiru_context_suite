@@ -39,7 +39,7 @@ const OLD = ["context_length", "context_overlap", "switch_step", "keystone_swap"
              "fuse_method", "freenoise", "split_conds_to_windows", "finished_handoff", "sound_first"];
 const LIGHTING = "31-33, 36-44, 47";
 // what a setting missing from an older workflow starts at
-const DEFAULTS = { keystone_step: 0, keystone_attention: false, balance: 20, take_from: "context slice", block_mode: "lighting blocks", blocks: LIGHTING, head_chunks: 0 };
+const DEFAULTS = { keystone_step: 0, keystone_attention: false, balance: 10, take_from: "context slice", block_mode: "lighting blocks", blocks: LIGHTING, head_chunks: 0 };
 const BALLOON = "\u{1F388}";
 const FIXED = ["context_length", "context_overlap", "switch_step", "split_conds_to_windows", "sound_first", "finished_handoff"];
 const NOTE = BALLOON + " = Settings fixed between windows";

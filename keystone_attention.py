@@ -247,7 +247,7 @@ class GeiruKeystoneAttention:
             "latent": ("LATENT", {"tooltip": "Geiru Keystone's av_latent output. Tells this node which latents are "
                                              "the keystone (and capstone) and whether degradation protection is on. "
                                              "Only read: the latent still goes from Keystone to the sampler as before."}),
-            "balance": ("FLOAT", {"default": 20.0, "min": 0.0, "max": 100000.0, "step": 0.01, "round": 0.01,
+            "balance": ("FLOAT", {"default": 10.0, "min": 0.0, "max": 100000.0, "step": 0.01, "round": 0.01,
                 "tooltip": "A weight on the keystone. 20 = each keystone token counts 20 times as much as it "
                            "normally would when attention is shared out. 1 = off.\n"
                            "context slice: shares out only between the keystone and the carried frames, so 20 ends up as "

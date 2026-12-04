@@ -1000,7 +1000,7 @@ class H3ClownHybridWindows:
                                                               "brightness and look of window 1. Needs keystone_swap. Off on "
                                                               "the blend steps (there's no keystone there).",
                     "advanced": True}),
-                "balance": ("FLOAT", {"default": 20.0, "min": 0.0, "max": 100000.0, "step": 0.01, "round": 0.01,
+                "balance": ("FLOAT", {"default": 10.0, "min": 0.0, "max": 100000.0, "step": 0.01, "round": 0.01,
                                       "tooltip": "A weight on the keystone. 20 = each keystone token counts 20 times as "
                                                  "much as it normally would when attention is shared out. 1 = off.\n"
                                                  "context slice: shares out only between the keystone and the overlap, "
@@ -1084,7 +1084,7 @@ class H3ClownHybridWindows:
               back_capstone=False, capstone_step=4, fuse_method=cw.ContextFuseMethods.PYRAMID, freenoise=True,
               split_conds_to_windows=False, detail_latent=None, finished_handoff=False, sound_first=False,
               context_noise=False, keystone_step=0, context_noise_strength=1.0, context_noise_fade="linear",
-              crash_protection=True, keystone_attention=False, balance=20.0, block_mode="lighting blocks",
+              crash_protection=True, keystone_attention=False, balance=10.0, block_mode="lighting blocks",
               blocks=LIGHTING_BLOCKS, take_from="context slice", head_chunks=0, **_old):
         if not _supported(model.model):
             raise RuntimeError(f"{WHO} needs a newer ComfyUI with MiniMax H3 context windows (PR #17425). Update ComfyUI.")
