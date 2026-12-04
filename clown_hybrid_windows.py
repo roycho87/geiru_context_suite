@@ -207,6 +207,7 @@ class ClownContextHandler(cw.IndexListContextHandler):
         self.crop = None                     # set while a cropped pass runs: its shapes and spans
         self.ka_slot = False                 # keystone attention: the keystone is locked in this pass's first slot
         self.ka_len = 0                      # keystone attention: the window's length in video latents
+        self.ka_ctx = None                   # keystone attention: window-local video latents pinned from the windows before
 
     def _with_masks(self, cond_list):
         if cond_list is None or self.mask_conds is None:
@@ -554,11 +555,14 @@ def _hybrid(executor, guider, sigmas, extra_args, callback, noise, latent_image,
         """Run window wi on sig from `state`. Pinned positions (done) are locked to their clean guess."""
         act = per_window[wi]
         ramp = []
+        pinned_v = []
         li = [p.clone() for p in state]
         m = [torch.zeros_like(p) for p in base_parts]
         for mi in range(len(shapes)):
             new = [i for i in act[mi] if i not in done[mi]]
             pinned = [i for i in act[mi] if i in done[mi]]
+            if mi == 0:
+                pinned_v = list(pinned)
             if new:
                 sl = _ix(dims[mi], new)
                 li[mi][sl] = clean_parts[mi][sl]
@@ -609,6 +613,9 @@ def _hybrid(executor, guider, sigmas, extra_args, callback, noise, latent_image,
                              + ", ".join(f"latent {i} {v:.2f}" for i, v in ramp))
         h.only_window, h.window_subset = wi, None
         h.ka_slot, h.ka_len = slot is not None, len(act[0])
+        # keystone attention counts only the overlap pinned from the windows before as the carried context (window-local),
+        # not other locked areas (a mask on the input latent, a pinned strip)
+        h.ka_ctx = [act[0].index(i) for i in pinned_v if i in act[0]]
         guess.pop("x0", None)
         if ramp and h.context_noise_fade == "ethanfel":
             args = dict(args)
@@ -651,7 +658,7 @@ def _hybrid(executor, guider, sigmas, extra_args, callback, noise, latent_image,
                            disable_pbar)
         finally:
             h.only_window, h.window_subset, h.mask_conds, h.crop = None, None, None, None
-            h.ka_slot, h.ka_len = False, 0
+            h.ka_slot, h.ka_len, h.ka_ctx = False, 0, None
             if old_opts is not None:
                 ks.extra_options = old_opts
             if spans is not None:
@@ -1126,8 +1133,10 @@ class H3ClownHybridWindows:
                 if _h.capstone is not None and lt == _h.ka_len + 1:
                     out.append(lt - 1)               # window 1's capstone, tacked on the back (locked)
                 return out
+            def held(lt, _h=handler):
+                return _h.ka_ctx                     # the window's pinned overlap (window-local), or None
             m = add_keystone_attention(m, float(balance), ka_blocks, anchors, whole=ka_whole,
-                                       head_chunks=int(head_chunks or 0))
+                                       head_chunks=int(head_chunks or 0), context_fn=held)
         if handler.back_capstone:
             m.set_model_unet_function_wrapper(_make_capstone_wrapper(handler, m.model_options.get("model_function_wrapper")))
         cw.create_prepare_sampling_wrapper(m)

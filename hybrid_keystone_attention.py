@@ -221,11 +221,14 @@ def _held_video_latents(denoise_mask, latent_t):
     return m < 0.5
 
 
-def add_keystone_attention(m, balance, chosen, anchors_fn, whole=False, head_chunks=0):
+def add_keystone_attention(m, balance, chosen, anchors_fn, whole=False, head_chunks=0, context_fn=None):
     """Put keystone attention on model patcher m (already a clone), on blocks `chosen`.
     anchors_fn(lt): the window-local latents that are keystones on this model call (or None = off for this call);
     anchors_fn(None) is asked first, as a quick on/off check.
-    whole: take the keystone's extra pull from the whole attention, not only from the overlap (the context slice)."""
+    whole: take the keystone's extra pull from the whole attention, not only from the overlap (the context slice).
+    context_fn(lt): the window-local latents pinned from the windows before (the carried context), or None. Only
+    those count as context (still only where less than half noised); other locked areas keep their normal attention.
+    Without it, only latents locked edge to edge count."""
     b = float(balance)
     stats = {"logged": False}
 
@@ -347,7 +350,16 @@ def add_keystone_attention(m, balance, chosen, anchors_fn, whole=False, head_chu
                 anchor &= held.reshape(lt, -1).all(dim=1).cpu()   # only fully held latents count as anchors
                 rows = held.reshape(lt, -1).cpu()
                 key = (anchor[:, None] & rows).reshape(-1)
-                ctx = (~anchor[:, None] & rows).reshape(-1)
+                pinned = context_fn(lt) if context_fn is not None else None
+                if pinned is not None:
+                    ctx_lat = torch.zeros(lt, dtype=torch.bool)
+                    for s in pinned:
+                        if 0 <= s < lt:
+                            ctx_lat[s] = True
+                else:
+                    ctx_lat = rows.all(dim=1)
+                ctx_lat &= ~anchor
+                ctx = (ctx_lat[:, None] & rows).reshape(-1)
                 if bool(key.any()) and bool(ctx.any()):
                     state["key"], state["ctx"] = key, ctx
         except _Skip:
