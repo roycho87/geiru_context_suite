@@ -16,6 +16,14 @@ How it works (per attention call, per token, per head, exact):
 
 Needs Geiru Keystone in front (its av_latent goes into `latent`). Follows Geiru Context's
 degradation_protection switch: off = pass through, like Keystone / Late Lock / Context Noise.
+
+Which tokens count as the carried context:
+- With Geiru Context / Anchoring: only the frames they held from another clip (they write which ones into the latent).
+- Without them (another context node): only frames that are locked from edge to edge.
+Either way a token also has to be less than half noised to count, so Context Noise works as before. Anything else
+that's locked - a pinned guide strip on the frames being drawn (side-by-side), a locked background, a frame pinned
+mid-clip - is left out of the balance and keeps its normal attention. A normal chain gets the same context as
+before. Idea from TSC.
 """
 
 import logging
@@ -290,6 +298,14 @@ class GeiruKeystoneAttention:
             return (model,)
         slots = sorted(set(int(s) for s in (latent.get("clown_keyframe_slots") or []))) if isinstance(latent, dict) else []
         has_back = isinstance(latent, dict) and latent.get("clown_keyframe_back") is not None
+        # the frames Geiru Context / Anchoring held from another clip (latent indices), if they say so
+        held_note = None
+        if isinstance(latent, dict):
+            if latent.get("geiru_held_latents"):
+                held_note = [int(i) for i in latent["geiru_held_latents"]]
+            elif isinstance(latent.get("geiru_held_map"), dict) and int(latent["geiru_held_map"].get("n", 0) or 0) > 0:
+                hm = latent["geiru_held_map"]
+                held_note = list(range(int(hm.get("dst", 0)), int(hm.get("dst", 0)) + int(hm["n"])))
         if not slots and not has_back:
             print(f"[{WHO}] no keystone on this shot (first shot, Keystone off or not in front) - passing through")
             return (model,)
@@ -424,7 +440,28 @@ class GeiruKeystoneAttention:
                     anchor &= held.reshape(lt, -1).all(dim=1).cpu()   # only fully held latents count as anchors
                     rows = held.reshape(lt, -1).cpu()
                     key = (anchor[:, None] & rows).reshape(-1)
-                    ctx = (~anchor[:, None] & rows).reshape(-1)
+                    # carried context: only the held frames (Geiru Context's list, else frames locked edge to edge)
+                    if held_note is not None:
+                        ctx_lat = torch.zeros(lt, dtype=torch.bool)
+                        for t in held_note:
+                            if 0 <= t < lt:
+                                ctx_lat[t] = True
+                    else:
+                        ctx_lat = rows.all(dim=1)
+                    ctx_lat &= ~anchor
+                    ctx_rows = ctx_lat[:, None] & rows
+                    if not stats.get("ctx_logged"):
+                        stats["ctx_logged"] = True
+                        n_all = int((~anchor[:, None] & rows).sum())
+                        n_ctx = int(ctx_rows.sum())
+                        which = [int(i) for i in torch.nonzero(ctx_rows.any(dim=1)).flatten()]
+                        src = "the held frames" if held_note is not None else "frames locked edge to edge"
+                        msg = f"[{WHO}] carried context = {src}: latents {_ranges(which) if which else 'none'}"
+                        if n_all > n_ctx:
+                            msg += (f"; {n_all - n_ctx} other locked tokens ({(n_all - n_ctx) * 100.0 / max(1, n_all):.0f}%"
+                                    f" of the locked ones) left out of the balance")
+                        print(msg)
+                    ctx = ctx_rows.reshape(-1)
                     if bool(key.any()) and bool(ctx.any()):
                         state["key"], state["ctx"] = key, ctx
             except Exception as exc:

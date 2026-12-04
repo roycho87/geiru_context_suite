@@ -245,6 +245,13 @@ DROP_TIP = ("in whole 17-frame blocks (0, 17, 34 ...). Every held frame stays in
             "block position it was made in.")
 
 
+def _held_list(latent, d0, n):
+    """Video latents held from another clip (Geiru Context and Anchoring add theirs), so Geiru Keystone Attention
+    counts only these as the carried context, not other locked areas (a pinned guide strip, a locked frame)."""
+    old = latent.get("geiru_held_latents") if isinstance(latent, dict) else None
+    return sorted(set(int(i) for i in (old or [])) | set(range(int(d0), int(d0) + int(n))))
+
+
 class H3ClownContextExperimental:
     """Previous shot's tail held at the start of this shot, video and audio."""
 
@@ -395,6 +402,8 @@ class H3ClownContextExperimental:
             print(f"[{who}] no audio stream in one of the latents - video only")
 
         out = _pack(latent, parts, masks, packed, who)
+        out["geiru_held_map"] = {"dst": int(d0), "src": int(s0), "n": int(n)}   # where the held latents came from
+        out["geiru_held_latents"] = _held_list(latent, d0, n)                    # read by Geiru Keystone Attention
         extra = (f", audio {held_audio} steps ({held_audio / AUDIO_HZ:.2f}s)"
                  + (f" with a {audio_feather_ticks}-step release" if audio_feather_ticks else "")
                  if held_audio else ", no audio held")
@@ -551,6 +560,7 @@ class H3BlockTailAnchorExperimental:
             print(f"[{who}] no audio stream in one of the latents - video only")
 
         out = _pack(latent, parts, masks, packed, who)
+        out["geiru_held_latents"] = _held_list(latent, d0, n)                    # read by Geiru Keystone Attention
         extra = (f", audio {held_audio} steps ({held_audio / AUDIO_HZ:.2f}s)"
                  + (f" with a {audio_feather_ticks}-step release" if audio_feather_ticks else "")
                  if held_audio else ", no audio held")
