@@ -434,17 +434,32 @@ class GeiruMotionContextAdapter:
         return wired if used else []
 
     @classmethod
-    def h3mc_upscale_guard(cls, settings):
-        """The badge H3 Chain Upscale looks for. Called with this node's settings by name (a clip's saved
-        upscale_guard record, or this node's inputs in the run). Returns the protection for the upscale
-        (GeiruProtection: active, source_clip, key(), for_upscale(source_video, clip_index)), or None when
-        these settings do not protect the upscale. Names it does not know are ignored; a missing one gets
-        the node's default."""
+    def h3mc_upscale_guard(cls, settings, recorded=None):
+        """The badge H3 Chain Upscale looks for. Called once per clip with this node's settings by name as they
+        are in the upscale run, and `recorded`: the settings this node saved with the clip during the low-res
+        pass, or None for a clip made without it.
+
+        The node in the upscale run decides: no node there, or one that does not protect the upscale (off or
+        Motion Context), means no protection, whatever the clip saved. Its keystone, keystone attention, blocks,
+        context noise and capstone settings are used as they are now, so they can be changed for the upscale
+        without remaking the low-res clips. Two things come from the clip's saved settings:
+          - source_clip: the clip keeps the keystone source it was made with (scene changes upscale in one run);
+          - off: a clip made with protection fully off (usually a cut) is left unprotected.
+        Returns the protection (GeiruProtection: active, source_clip, key(), for_upscale(source_video,
+        clip_index)), or None. Names it does not know are ignored; a missing one gets the node's default."""
         if not isinstance(settings, dict):
             _stop("H3 Chain Upscale did not pass this node's settings by name.")
         s = _settings(**{n: settings.get(n, DEFAULTS[n]) for n in SETTINGS})
         if s["mode"] not in UPSCALE:
             return None
+        if isinstance(recorded, dict):
+            was = recorded.get("degradation_protection", DEFAULTS["degradation_protection"])
+            if was is False or was == "off":
+                return None
+            try:
+                s["source_clip"] = max(1, int(recorded.get("source_clip", s["source_clip"])))
+            except (TypeError, ValueError):
+                pass
         return GeiruProtection(s)
 
     @classmethod
