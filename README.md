@@ -96,7 +96,7 @@ Put it on the model line right before the guider and plug Keystone's `av_latent`
 
 | Setting | Meaning |
 |---|---|
-| `balance` | How much harder the keystone pulls. 20 (default); 1 = off. |
+| `balance` | How much harder the keystone pulls. 10 (default); 1 = off. |
 | `take_from` | **context slice** (default, recommended): only the carried frames give up attention, about 5-10% slower. **whole pie**: everything gives up a little, near-free, holds less well. |
 | `block_mode` / `blocks` | `lighting blocks`, or `custom blocks` with your own list. |
 
@@ -104,7 +104,7 @@ Put it on the model line right before the guider and plug Keystone's `av_latent`
 
 ## Geiru Context Noise
 
-ethanfel's context noise on Geiru Context's held frames: most noise at the start of the held context, none at the join, so H3 reads the context instead of copying it. Strength 1, fade linear.
+ethanfel's context noise on Geiru Context's held frames: most noise at the start of the held context, none at the join, so H3 reads the context instead of copying it. Strength 0.8, fade linear.
 
 ## Geiru Motion Context Adapter
 
