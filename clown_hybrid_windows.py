@@ -1054,7 +1054,7 @@ class H3ClownHybridWindows:
                                                          "The keystone slot stays clean, and the overlap the windows before "
                                                          "made is kept as it was.",
                     "advanced": True}),
-                "context_noise_strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.05,
+                "context_noise_strength": ("FLOAT", {"default": 0.8, "min": 0.0, "max": 1.0, "step": 0.05,
                                                      "tooltip": "How much of the current noise the first overlap latent "
                                                                 "gets (1 = the same as the new latents). Fades to 0 at the join.",
                     "advanced": True}),
@@ -1083,7 +1083,7 @@ class H3ClownHybridWindows:
     def patch(self, model, context_length=124, context_overlap=39, switch_step=6, keystone_swap=False,
               back_capstone=False, capstone_step=4, fuse_method=cw.ContextFuseMethods.PYRAMID, freenoise=True,
               split_conds_to_windows=False, detail_latent=None, finished_handoff=False, sound_first=False,
-              context_noise=False, keystone_step=0, context_noise_strength=1.0, context_noise_fade="linear",
+              context_noise=False, keystone_step=0, context_noise_strength=0.8, context_noise_fade="linear",
               crash_protection=True, keystone_attention=False, balance=10.0, block_mode="lighting blocks",
               blocks=LIGHTING_BLOCKS, take_from="context slice", head_chunks=0, **_old):
         if not _supported(model.model):
