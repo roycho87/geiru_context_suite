@@ -1,0 +1,575 @@
+"""Geiru Motion Context Adapter.
+
+Gives NikoDemon's H3 Motion Context chains, and his H3 Chain Upscale, the Geiru Context Suite's degradation
+protection from one node: Keystone, Capstone (with its late start), Context Noise (ethanfel / Lumifel) and
+Keystone Attention.
+
+Low-res pass wiring:
+    H3 Motion Context (hold = masked)  latent -> this node -> sampler
+    model -> this node -> guider / sampler
+Upscale: no wiring. On the low-res pass this node writes its settings into Motion Context's note on the latent
+(under "upscale_guard"), Motion Context's Save Latent keeps that with the clip, and H3 Chain Upscale protects
+each clip the way it was made. For a chain made without this node, Chain Upscale looks for one in the upscale
+workflow (set to "MC and Upscale" or "Upscale Only"). Chain Upscale asks for the protection through the
+h3mc_upscale_guard classmethod below.
+
+Nothing here is new logic: it runs the suite's own Geiru Context Noise, Geiru Keystone and Geiru Keystone
+Attention code on the frames Motion Context held. Motion Context says what it held in a note on its latent
+(the "h3mc" key, added in H3 Motion Context 0.9): the hold mode, the held latents, and the chain folder
+and clip number from its Load Latent. So there is no folder to type: source_clip is the only number.
+
+Masked hold only. The held frames have to sit inside the latent with a noise mask of 0, which is Motion
+Context's masked hold. On pinned hold, or when the held frames did not come through, this node stops the
+workflow with an error that says what to fix, so a render never quietly comes out unprotected. This node never
+changes Motion Context's settings.
+
+The protection lives in this node's model, one pass at a time. Context Noise works by loosening the lock on the
+held latents; the latent this node hands on keeps them fully locked, and this node's model puts the loosened
+lock on only while a pass runs. So what a pass puts out is a normal clip: real held frames, locked.
+
+A refine pass after the main pass is protected when it gets this node's model, and plain when it gets the model
+from before this node. The wire is the switch:
+    model out -> main pass and refine pass : both protected
+    model out -> main pass only            : the refine pass runs plain, held frames locked
+On a refine pass the clip's real latent 0 is back in place, so this node's model shows the keystone in latent 0
+again for that pass (and the capstone, when it is on, is in from the pass's first step). The real frames are put
+back afterwards, the same as on the main pass.
+
+Settings that turn a part off: keystone_attention 1, context_noise 0, capstone "off".
+"""
+import importlib
+
+import torch
+
+WHO = "Geiru Motion Context Adapter"
+NOTE_KEY = "h3mc"                  # Motion Context's note on the latent
+OLD_NOTE_KEY = "geiru_mc"          # its name in the first test build of 0.9; read as a fallback only
+GUARD_KEY = "upscale_guard"        # this node's record inside that note, for H3 Chain Upscale
+MODES = ["off", "Motion Context", "MC and Upscale", "Upscale Only"]
+LOW_RES = ("Motion Context", "MC and Upscale")        # the modes that protect the low-res chain
+UPSCALE = ("MC and Upscale", "Upscale Only")          # the modes that protect H3 Chain Upscale
+# the settings in the order the node lists them (a saved workflow keeps their values in this order)
+SETTINGS = ["degradation_protection", "source_clip", "keystone", "keystone_attention", "block_mode", "blocks",
+            "head_chunks", "context_noise", "context_noise_fade", "capstone"]
+LIGHTING_BLOCKS = "31-33, 36-44, 47"
+BLOCK_MODES = ["lighting blocks", "custom blocks"]
+FADES = ["linear", "ease"]
+CAPSTONE = ["off"] + [str(i) for i in range(0, 51)]   # off, or the step it comes in
+MC_NODE = "MiniMaxH3MotionContext"
+MC_LOAD = "MiniMaxH3MotionContextLoadLatent"
+
+
+# --- this suite's own code -----------------------------------------------------------------------------------------
+
+def _suite(name):
+    """A module of this suite, e.g. 'clown_keyframe' (Keystone), 'clown_context_noise', 'keystone_attention'."""
+    return importlib.import_module("." + name, __package__)
+
+
+def _stop(text):
+    raise RuntimeError(f"{WHO}: {text}")
+
+
+def _video_of(latent):
+    """The 5-D video stream of an AV latent dict."""
+    nodes = _suite("nodes")
+    parts = nodes._split(latent["samples"])
+    return max(parts, key=lambda p: p.ndim)
+
+
+def _ramp(held, strength, fade):
+    """{latent index: mask value} for Context Noise: most noise at the start of the held context, none at the
+    join. The same ramp Geiru Context Noise uses."""
+    n = len(held)
+    out = {}
+    for i, t in enumerate(held):
+        pos = i / max(1, n - 1)
+        w = (1.0 - pos) if fade == "linear" else (1.0 - pos) ** 2
+        m = float(strength) * w
+        if m > 0.0:
+            out[int(t)] = m
+    return out
+
+
+def _capstone_index(n_latents):
+    """A clip's last single-frame latent: the first latent of its last 17-frame block."""
+    return 5 * ((int(n_latents) - 1) // 5)
+
+
+def _settings(degradation_protection, source_clip, keystone, keystone_attention, block_mode, blocks, head_chunks,
+              context_noise, context_noise_fade, capstone):
+    mode = degradation_protection
+    if isinstance(mode, bool):                     # an on/off switch from an early build
+        mode = "MC and Upscale" if mode else "off"
+    if mode not in MODES:
+        _stop(f"degradation_protection is {mode!r}; it has to be one of: {', '.join(MODES)}.")
+    return {"mode": mode, "source_clip": int(source_clip), "keystone": bool(keystone),
+            "balance": max(1.0, float(keystone_attention)), "block_mode": block_mode, "blocks": blocks,
+            "head_chunks": int(head_chunks), "noise": float(context_noise), "fade": context_noise_fade,
+            "capstone": _capstone_step(capstone)}
+
+
+def _capstone_step(value):
+    """The capstone setting as a step number, -1 for off. A plain number is accepted too."""
+    text = str(value).strip().lower()
+    if text in ("off", "", "none", "false"):
+        return -1
+    try:
+        return max(-1, int(float(text)))
+    except ValueError:
+        _stop(f"capstone is {value!r}; it has to be off or a step number.")
+
+
+def _note_of(latent):
+    """(key, note) of Motion Context's note on a latent, or (NOTE_KEY, None) when there is none."""
+    if isinstance(latent, dict):
+        for key in (NOTE_KEY, OLD_NOTE_KEY):
+            if isinstance(latent.get(key), dict):
+                return key, latent[key]
+    return NOTE_KEY, None
+
+
+def _with_record(latent, raw):
+    """The latent with this node's record in Motion Context's note: which node made it and its settings by name.
+    Written in every mode, off included, so H3 Chain Upscale knows how each clip was made."""
+    if not isinstance(latent, dict):
+        return latent
+    key, note = _note_of(latent)
+    out = dict(latent)
+    note = dict(note or {})
+    note[GUARD_KEY] = {"class": NODE_ID, "settings": dict(raw)}
+    out[key] = note
+    return out
+
+
+# --- one pass at a time -------------------------------------------------------------------------------------------
+
+def _relock(latent, d0, n):
+    """(latent, loose). Context Noise loosens the lock on held latents by giving them a mask value above 0. This
+    takes that back off the latent (held latents fully locked again) and returns what was there, {latent index:
+    mask value}, for this node's model to put on while a pass runs."""
+    nodes = _suite("nodes")
+    old = latent.get("noise_mask") if isinstance(latent, dict) else None
+    if old is None:
+        return latent, {}
+    nested = nodes.NestedTensor is not None and isinstance(old, nodes.NestedTensor)
+    masks = list(nodes._split(old))
+    vi = max(range(len(masks)), key=lambda i: masks[i].ndim)
+    vm = masks[vi]
+    if vm.ndim != 5:
+        return latent, {}
+    loose = {}
+    for t in range(int(d0), min(int(d0) + int(n), int(vm.shape[2]))):
+        val = float(vm[:, :, t:t + 1].max())
+        if val > 0.0:
+            loose[t] = val
+    if not loose:
+        return latent, {}
+    vm = vm.clone()
+    for t in loose:
+        vm[:, :, t:t + 1] = 0.0
+    masks[vi] = vm
+    out = dict(latent)
+    out["noise_mask"] = nodes.NestedTensor(tuple(masks)) if (nested or len(masks) > 1) else masks[0]
+    return out, loose
+
+
+def _gate(model, loose, keystone, back=None):
+    """The model, set up to protect every sampling pass it is wired into.
+
+    At the start of each pass:
+    - if the keystone is not in latent 0 (a refine pass on the finished clip, where the real latent 0 is back),
+      the keystone is shown there again for the pass. Latent 0 is locked, so it stays as shown, and Keystone's
+      restore puts the real latent 0 back into the output afterwards.
+    - the loosened lock for Context Noise is put on for the pass.
+    Keystone Attention runs on every pass. The capstone comes in at its step on the main pass, and from the
+    first step on a later pass (a refine pass is all late steps)."""
+    if model is None or (not loose and keystone is None):
+        return model
+    import comfy.patcher_extension
+    import comfy.utils
+    kinds = comfy.patcher_extension.WrappersMP
+    state = {"later": False}
+    m = model.clone()
+
+    def outer(executor, *args, **kwargs):
+        args = list(args)
+        shapes = kwargs.get("latent_shapes")
+        multi = shapes is not None and len(shapes) > 1
+        vi = next((i for i, sh in enumerate(shapes) if len(sh) == 5), 0) if multi else 0
+        later = False
+        if keystone is not None:
+            try:
+                if len(args) > 1 and args[1] is not None:
+                    parts = list(comfy.utils.unpack_latents(args[1], shapes)) if multi else [args[1]]
+                    v = parts[vi]
+                    if v.ndim == 5 and v.shape[1] == keystone.shape[1] and v.shape[3:] == keystone.shape[3:]:
+                        key = keystone.to(device=v.device, dtype=v.dtype)
+                        if not torch.allclose(v[:1, :, 0:1].float(), key.float(), rtol=1e-4, atol=1e-4):
+                            later = True
+                            v = v.clone()
+                            v[:, :, 0:1] = key
+                            parts[vi] = v
+                            args[1] = comfy.utils.pack_latents(parts)[0] if multi else v
+            except Exception as e:
+                later = False
+                print(f"[{WHO}] could not show the keystone for this pass ({e}); it runs without the keystone")
+        if loose:
+            try:
+                if len(args) > 4 and args[4] is not None:
+                    parts = [p.clone() for p in comfy.utils.unpack_latents(args[4], shapes)] if multi \
+                        else [args[4].clone()]
+                    vm = parts[vi]
+                    if vm.ndim == 5:
+                        for t, val in loose.items():
+                            if t < vm.shape[2]:
+                                vm[:, :, t:t + 1] = val
+                        args[4] = comfy.utils.pack_latents(parts)[0] if multi else vm
+            except Exception as e:
+                print(f"[{WHO}] could not set context noise up for this pass ({e}); it runs without context noise")
+        if later:
+            print(f"[{WHO}] a later pass on the finished clip (a refine pass): the keystone is shown in latent 0 "
+                  "again and the protection runs for this pass too; the real frames are put back afterwards")
+        state["later"] = later
+        try:
+            return executor(*args, **kwargs)
+        finally:
+            state["later"] = False
+
+    m.add_wrapper_with_key(kinds.OUTER_SAMPLE, "geiru_mc_adapter_pass", outer)
+
+    # the capstone: at its step on the main pass, from the first step on a later pass
+    tack = m.model_options.get("model_function_wrapper", None)
+    if back is not None and keystone is not None and getattr(tack, "_clown_back", False):
+        try:
+            early = _suite("clown_keyframe")._tack_wrapper(back, 0, tack._prev, WHO)
+
+            def both(apply_model, args):
+                return (early if state["later"] else tack)(apply_model, args)
+
+            both._clown_back = True
+            both._prev = tack._prev
+            m.set_model_unet_function_wrapper(both)
+        except Exception as e:
+            print(f"[{WHO}] could not set the capstone up for later passes ({e})")
+    return m
+
+
+# --- what H3 Chain Upscale gets from this node --------------------------------------------------------------------
+
+class GeiruProtection:
+    """The adapter's settings, for H3 Chain Upscale. Chain Upscale asks: active, source_clip, key() and
+    for_upscale(source clip's upscaled video, clip index)."""
+
+    def __init__(self, settings):
+        self.settings = dict(settings)
+        self.active = settings["mode"] in UPSCALE
+        self.source_clip = int(settings["source_clip"])
+
+    def key(self):
+        """What changes the picture, for Chain Upscale's record of how a clip was made."""
+        s = self.settings
+        return {"geiru_protection": 1, "source_clip": self.source_clip, "keystone": bool(s["keystone"]),
+                "keystone_attention": round(float(s["balance"]), 4),
+                "blocks": LIGHTING_BLOCKS if s["block_mode"] == "lighting blocks" else str(s["blocks"]),
+                "context_noise": round(float(s["noise"]), 4), "context_noise_fade": s["fade"],
+                "capstone": int(s["capstone"]) >= 0}
+
+    def for_upscale(self, source_video, clip_index):
+        return _UpscaleGuard(self.settings, source_video, clip_index)
+
+
+class _UpscaleGuard:
+    """Called by H3 Chain Upscale's tiled refine for one clip.
+
+    start(model, held): the held head as the model should see it (keystone in latent 0) and the model with
+    Keystone Attention. tile(model, mask, step, r0, c0, tr, tc): Context Noise's ramp in the mask on the first
+    step (the one with real noise), and the capstone tacked onto the back, cut to the tile. Chain Upscale writes
+    the real held latents back after every step and into the output, so nothing here ends up in the clip."""
+
+    def __init__(self, settings, source_video, clip_index):
+        self.s = settings
+        self.src = source_video
+        self.clip = int(clip_index)
+        self.cap = None
+        self.ramp = {}
+        self._tack = {}
+
+    def start(self, model, held):
+        s, src = self.s, self.src
+        if src.ndim != 5 or tuple(src.shape[1:2]) != tuple(held.shape[1:2]) \
+                or tuple(src.shape[3:]) != tuple(held.shape[3:]):
+            _stop(f"clip {s['source_clip']}'s upscale is {tuple(src.shape)}, clip {self.clip}'s held frames "
+                  f"{tuple(held.shape)}. The source clip has to be upscaled at the same size.")
+        k = int(held.shape[2])
+        shown = held.clone()
+        slots = []
+        if s["keystone"]:
+            shown[:, :, 0:1] = src[:1, :, 0:1].to(device=held.device, dtype=held.dtype)
+            slots = [0]
+        cap_i = _capstone_index(src.shape[2])
+        if int(s["capstone"]) >= 0 and cap_i > 0:
+            self.cap = src[:1, :, cap_i:cap_i + 1].clone()
+        if float(s["noise"]) > 0.0 and k > 1:
+            self.ramp = _ramp(list(range(1, k)), s["noise"], s["fade"])
+        parts = []
+        if slots:
+            parts.append(f"keystone (clip {s['source_clip']} latent 0) shown in latent 0")
+        if self.cap is not None:
+            parts.append(f"capstone (clip {s['source_clip']} latent {cap_i}) tacked onto the back")
+        if self.ramp:
+            parts.append(f"context noise on held latents 1..{k - 1}, first step")
+        if abs(float(s["balance"]) - 1.0) > 1e-6 and (slots or self.cap is not None):
+            ka = _suite("keystone_attention")
+            note = {"clown_keyframe_slots": slots, "geiru_held_latents": list(range(k))}
+            if self.cap is not None:
+                note["clown_keyframe_back"] = self.cap
+            model = ka.GeiruKeystoneAttention().patch(model, note, float(s["balance"]), s["block_mode"], s["blocks"],
+                                                      True, "context slice", int(s["head_chunks"]))[0]
+            parts.append(f"keystone attention x{float(s['balance']):g}")
+        print(f"[{WHO}] upscale, clip {self.clip}: " + ("; ".join(parts) if parts else "nothing to do"))
+        return model, shown
+
+    def tile(self, model, mask, step, r0, c0, tr, tc):
+        if step == 0 and self.ramp:
+            mask = mask.clone()
+            for t, m in self.ramp.items():
+                mask[:, :, t] = m
+        if self.cap is not None:
+            key = (id(model), r0, c0, tr, tc)
+            if key not in self._tack:
+                kf = _suite("clown_keyframe")
+                self._tack[key] = kf._set_tack(model, self.cap[:, :, :, r0:r0 + tr, c0:c0 + tc].contiguous(), 0, WHO)
+            model = self._tack[key]
+        return model, mask
+
+
+# --- the node ----------------------------------------------------------------------------------------------------
+
+class GeiruMotionContextAdapter:
+    CATEGORY = "Geiru Context Suite"
+    RETURN_TYPES = ("MODEL", "LATENT")
+    RETURN_NAMES = ("model", "latent")
+    OUTPUT_TOOLTIPS = (
+        "Into the guider / sampler. Wire it into a refine pass as well to protect that pass too.",
+        "Into the sampler's latent_image.",
+    )
+    FUNCTION = "adapt"
+    # always runs, so a node set to protect the chain but not wired in stops the run instead of doing nothing
+    OUTPUT_NODE = True
+    DESCRIPTION = ("Adds Geiru degradation protection (Keystone, Capstone, Context Noise, Keystone Attention) to an "
+                   "H3 Motion Context chain. Wire Motion Context's latent output and the model through it, on the "
+                   "way to the sampler. Motion Context has to be on masked hold; this node stops with an error if "
+                   "it is not. H3 Chain Upscale protects each clip the way it was made (nothing to wire): set "
+                   "degradation_protection to MC and Upscale. For a chain made without this node, put it in the "
+                   "upscale workflow on Upscale Only. A refine pass after the main pass is protected too when "
+                   "it gets this node's model, and runs plain when it gets the model from before this node. "
+                   "Needs H3 Motion Context 0.9 or newer.")
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "degradation_protection": (MODES, {"default": "MC and Upscale",
+                    "tooltip": "What gets protected.\n"
+                               "off: nothing.\n"
+                               "Motion Context: the low-res chain (wire the model and Motion Context's latent "
+                               "through this node).\n"
+                               "MC and Upscale: the low-res chain and H3 Chain Upscale.\n"
+                               "Upscale Only: only H3 Chain Upscale; the model and latent pass through.\n"
+                               "For the upscale nothing is wired: each clip remembers this setting from when "
+                               "it was made. A chain made without this node uses the one in the upscale "
+                               "workflow."}),
+                "source_clip": ("INT", {"default": 1, "min": 1, "max": 99999,
+                    "tooltip": "The clip the keystone and capstone come from (clip 1 by default). Switch to a newer "
+                               "clip when the scene changes. Clips up to and including it pass through. Loaded from "
+                               "the chain's own folder; nothing to wire."}),
+                "keystone": ("BOOLEAN", {"default": True,
+                    "tooltip": "The source clip's first latent (frame 0) is shown in this clip's latent 0 while "
+                               "sampling. The chain's real latent 0 is put back afterwards."}),
+                "keystone_attention": ("FLOAT", {"default": 10.0, "min": 1.0, "max": 100000.0, "step": 0.01,
+                                                 "round": 0.01,
+                    "tooltip": "How much harder the keystone pulls than the carried frames, shared out between "
+                               "those two only (context slice). 1 = off."}),
+                "block_mode": (BLOCK_MODES, {"default": "lighting blocks",
+                    "tooltip": "lighting blocks = the 13 blocks found to carry brightness (31-33, 36-44, 47). "
+                               "custom blocks = type your own below."}),
+                "blocks": ("STRING", {"default": LIGHTING_BLOCKS, "multiline": False,
+                    "tooltip": "For custom blocks: which transformer blocks (0-49) keystone attention works in."}),
+                "head_chunks": ("INT", {"default": 0, "min": 0, "max": 64,
+                    "tooltip": "Keystone attention's memory use. 0 = auto. Out of memory? Try 8, then 14. Same "
+                               "result either way."}),
+                "context_noise": ("FLOAT", {"default": 0.8, "min": 0.0, "max": 1.0, "step": 0.05,
+                    "tooltip": "How much of the current noise the first held latent gets, fading to none at the "
+                               "join. 0 = off. ethanfel's (Lumifel's) context noise."}),
+                "context_noise_fade": (FADES, {"default": "linear"}),
+                "capstone": (CAPSTONE, {"default": "off",
+                    "tooltip": "off, or the step the capstone (the source clip's last single-frame latent) comes "
+                               "in at the back of the clip: 0 = from the start, 4 = after 4 steps (the usual "
+                               "setting). It is never part of the saved clip. On the upscale it is in from the "
+                               "start."}),
+            },
+            "optional": {
+                "model": ("MODEL", {"lazy": True, "tooltip": "The model, on its way to the guider / sampler."}),
+                "latent": ("LATENT", {"lazy": True, "tooltip": "H3 Motion Context's latent output."}),
+            },
+            "hidden": {"graph": "PROMPT", "unique_id": "UNIQUE_ID"},
+        }
+
+    # The model and latent are only asked for when something in this run is wired to this node's outputs, so the
+    # node never makes Motion Context (and the text encoder behind it) run for nothing.
+    def check_lazy_status(self, graph=None, unique_id=None, **kw):
+        wired = [n for n in ("model", "latent") if n in kw and kw[n] is None]
+        if not wired:
+            return []
+        used = True
+        try:
+            me = str(unique_id)
+            used = any(isinstance(v, (list, tuple)) and len(v) == 2 and str(v[0]) == me and int(v[1]) in (0, 1)
+                       for node in (graph or {}).values() for v in (node.get("inputs") or {}).values())
+            if not graph:
+                used = True
+        except Exception:
+            used = True
+        return wired if used else []
+
+    @classmethod
+    def h3mc_upscale_guard(cls, settings):
+        """The badge H3 Chain Upscale looks for. Called with this node's settings by name (a clip's saved
+        upscale_guard record, or this node's inputs in the run). Returns the protection for the upscale
+        (GeiruProtection: active, source_clip, key(), for_upscale(source_video, clip_index)), or None when
+        these settings do not protect the upscale. Names it does not know are ignored; a missing one gets
+        the node's default."""
+        if not isinstance(settings, dict):
+            _stop("H3 Chain Upscale did not pass this node's settings by name.")
+        s = _settings(**{n: settings.get(n, DEFAULTS[n]) for n in SETTINGS})
+        if s["mode"] not in UPSCALE:
+            return None
+        return GeiruProtection(s)
+
+    @classmethod
+    def for_chain_upscale(cls, node):
+        """For the first test build of Motion Context 0.9 only, which passed the node as saved in the workflow.
+        Can go once 0.9 is released."""
+        values = node.get("widgets_values")
+        if isinstance(values, (list, tuple)) and len(values) >= len(SETTINGS):
+            values = dict(zip(SETTINGS, values))
+        if not isinstance(values, dict):
+            _stop("could not read this node's settings from the workflow. Open the workflow in ComfyUI, check the "
+                  "node, and run again.")
+        return cls.h3mc_upscale_guard(values)
+
+    def adapt(self, degradation_protection="MC and Upscale", source_clip=1, keystone=True, keystone_attention=10.0,
+              block_mode="lighting blocks", blocks=LIGHTING_BLOCKS, head_chunks=0, context_noise=0.8,
+              context_noise_fade="linear", capstone="off", model=None, latent=None, graph=None, unique_id=None):
+        s = _settings(degradation_protection, source_clip, keystone, keystone_attention, block_mode, blocks,
+                      head_chunks, context_noise, context_noise_fade, capstone)
+        # this node's settings by name, as they go into the clip's record for H3 Chain Upscale
+        raw = {"degradation_protection": s["mode"], "source_clip": int(source_clip), "keystone": bool(keystone),
+               "keystone_attention": float(keystone_attention), "block_mode": str(block_mode), "blocks": str(blocks),
+               "head_chunks": int(head_chunks), "context_noise": float(context_noise),
+               "context_noise_fade": str(context_noise_fade), "capstone": str(capstone)}
+        if s["mode"] not in LOW_RES:
+            if latent is not None or model is not None:
+                print(f"[{WHO}] degradation protection is on \"{s['mode']}\" - the model and latent pass through")
+            return (model, _with_record(latent, raw))
+        if latent is None:
+            _stop(f"degradation protection is on \"{s['mode']}\", but the chain is not wired through this node. "
+                  "Wire the model and H3 Motion Context's latent output through it on the way to the sampler, or "
+                  "set degradation_protection to Upscale Only.")
+
+        note = _note_of(latent)[1]
+        if not isinstance(note, dict):
+            _stop("this latent does not come from H3 Motion Context 0.9 or newer. Wire H3 Motion Context's "
+                  "latent output into this node (and update Motion Context if it is older than 0.9).")
+        if not note.get("context"):
+            print(f"[{WHO}] no previous clip on this one (the first clip) - passed through")
+            return (model, _with_record(latent, raw))
+        if note.get("hold") != "masked":
+            _stop(f"H3 Motion Context is on {note.get('hold')} hold. On the H3 Motion Context node, set \"hold\" "
+                  "to \"masked\" and run again. Geiru protection only works on masked hold, because it works on "
+                  "frames held inside the latent.")
+        held = note.get("held")
+        if not held or int(held[1]) < 1:
+            _stop("H3 Motion Context held no frames. Wire the previous clip into its context_latent.")
+        if model is None:
+            _stop("wire the model through this node (model in, model out to the guider / sampler).")
+        folder, shot = note.get("chain_folder"), note.get("shot")
+        if not folder or shot is None:
+            _stop("the previous clip has to come from H3 Motion Context's Load Latent (0.9 or newer), which says "
+                  "where the chain is saved. Wire that Load Latent into Motion Context's context_latent.")
+        if int(shot) <= s["source_clip"]:
+            print(f"[{WHO}] clip {shot} is the source clip (clip {s['source_clip']}) or earlier - passed through")
+            return (model, _with_record(latent, raw))
+
+        nodes = _suite("nodes")
+        d0, n = int(held[0]), int(held[1])
+        video = _video_of(latent)
+        masks = nodes._split(latent["noise_mask"]) if latent.get("noise_mask") is not None else None
+        vmask = max(masks, key=lambda p: p.ndim) if masks else None
+        if vmask is None or vmask.shape != video.shape or float(vmask[:, :, d0:d0 + n].max()) >= 0.5:
+            _stop("the held frames did not come through locked. Wire H3 Motion Context's latent output straight "
+                  "into this node, with its hold on masked.")
+
+        src = self._load_source(str(folder), s["source_clip"], note.get("folder") or "output")
+        src_video = _video_of(src)
+        if src_video.ndim != 5 or src_video.shape[1] != video.shape[1] or src_video.shape[3:] != video.shape[3:]:
+            _stop(f"clip {s['source_clip']} is {tuple(src_video.shape)}, this clip {tuple(video.shape)}. The source "
+                  "clip has to be the same size.")
+
+        out = dict(latent)
+        out["geiru_protection"] = True
+        out["geiru_held_latents"] = nodes._held_list(latent, d0, n)     # what Keystone Attention counts as context
+        m = model
+        if s["noise"] > 0.0:
+            cn = _suite("clown_context_noise")
+            out, m = cn.H3ClownContextNoise().noise(out, True, s["noise"], s["fade"], True, m)
+        kf = _suite("clown_keyframe")
+        back = None
+        if s["keystone"]:
+            out, m = kf.H3ClownKeyframe().graft(out, True, keyframe=src, shot_number=int(shot),
+                                                placement="keystone front", model=m, source_clip=s["source_clip"])
+        if s["capstone"] >= 0:
+            cap_i = _capstone_index(src_video.shape[2])
+            if cap_i > 0 and _capstone_index(video.shape[2]) > 0:
+                back = src_video[:1, :, cap_i:cap_i + 1].clone()
+                out = dict(out)
+                out["clown_keyframe_back"] = back                        # Keystone Attention counts it too
+                m = kf._set_tack(m, back, s["capstone"], WHO)
+                print(f"[{WHO}] capstone (clip {s['source_clip']} latent {cap_i}) tacked onto the back from step "
+                      f"{s['capstone'] + 1}")
+        if abs(s["balance"] - 1.0) > 1e-6:
+            ka = _suite("keystone_attention")
+            m = ka.GeiruKeystoneAttention().patch(m, out, s["balance"], s["block_mode"], s["blocks"], True,
+                                                  "context slice", s["head_chunks"])[0]
+        # the latent goes on with the held frames fully locked; the model puts the loosened lock (Context Noise)
+        # on while a pass runs, and shows the keystone again on a later pass (a refine pass) it is wired into
+        keystone_ref = _video_of(out)[:1, :, 0:1].clone() if s["keystone"] else None
+        out, loose = _relock(out, d0, n)
+        m = _gate(m, loose, keystone_ref, back)
+        print(f"[{WHO}] clip {shot}: protected (source clip {s['source_clip']}, held latents {d0}..{d0 + n - 1})")
+        return (m, _with_record(out, raw))
+
+    @staticmethod
+    def _load_source(folder, clip, base):
+        try:
+            import nodes as comfy_nodes
+            cls = comfy_nodes.NODE_CLASS_MAPPINGS.get(MC_LOAD)
+        except Exception:
+            cls = None
+        if cls is None:
+            _stop("H3 Motion Context is not installed, so the source clip cannot be loaded.")
+        try:
+            out = getattr(cls(), getattr(cls, "FUNCTION", "load"))(latent_path=folder, clip_index=int(clip),
+                                                                    folder=base)[0]
+        except Exception as e:
+            _stop(f"could not load source clip {clip} from {folder}: {e}")
+        print(f"[{WHO}] source clip {clip} loaded from {folder}")
+        return out
+
+
+NODE_ID = "GeiruMotionContextAdapter"      # this node's name in ComfyUI; what a clip's record names
+DEFAULTS = {n: v[1]["default"] for n, v in GeiruMotionContextAdapter.INPUT_TYPES()["required"].items()}
+
+NODE_CLASS_MAPPINGS = {NODE_ID: GeiruMotionContextAdapter}
+NODE_DISPLAY_NAME_MAPPINGS = {NODE_ID: "Geiru Motion Context Adapter"}

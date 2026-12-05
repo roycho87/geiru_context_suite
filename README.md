@@ -9,7 +9,7 @@ ComfyUI nodes for long MiniMax H3 videos without the quality slowly falling apar
 This suite builds on other people's work. All credit to them:
 
 - **seitanism**: [ComfyUI-H3-Motion-Context-MultiRef](https://github.com/seitanism/ComfyUI-H3-Motion-Context-MultiRef). Holding the previous shot's real latents, masked, at the start of the next one is his method; Geiru Context is built on it.
-- **NikoDemon80**: [ComfyUI-H3-Motion-Context](https://github.com/NikoDemon80/ComfyUI-H3-Motion-Context), the Chain node (copied in as [Geiru Chain](#geiru-chain)), the Save Latent and Load Latent nodes (copied in as [Geiru Save Latent and Geiru Load Latent](#geiru-save-latent-and-geiru-load-latent)), the sound trimming in [Geiru Context Trim](#geiru-context-trim) (all GPL-3.0), months of drift measurements, and the idea behind Window Director.
+- **NikoDemon80**: [ComfyUI-H3-Motion-Context](https://github.com/NikoDemon80/ComfyUI-H3-Motion-Context), the Chain node (copied in as [Geiru Chain](#geiru-chain)), the Save Latent and Load Latent nodes (copied in as [Geiru Save Latent and Geiru Load Latent](#geiru-save-latent-and-geiru-load-latent)), the sound trimming in [Geiru Context Trim](#geiru-context-trim) (all GPL-3.0), months of drift measurements, the idea behind Window Director, and the hooks in H3 Motion Context 0.9 that the Motion Context Adapter uses.
 - **ethanfel (Lumifel)**: the context noise idea behind Geiru Context Noise ([ComfyUI-MiniMaxH3-Context-Loop](https://github.com/ethanfel/ComfyUI-MiniMaxH3-Context-Loop)), and [ComfyUI-H3-Prompt-IDE](https://github.com/ethanfel/ComfyUI-H3-Prompt-IDE).
 - **drozbay**: native H3 latent-mask support and the masked-extension method everything here relies on ([MaskVidExperiments](https://github.com/drozbay/MaskVidExperiments)).
 - **kijai**: ComfyUI's MiniMax H3 support and the H3 context windows ([PR #17425](https://github.com/Comfy-Org/ComfyUI/pull/17425)) that Hybrid Windows is built on, and the memory fix idea from [PR #17993](https://github.com/Comfy-Org/ComfyUI/pull/17993).
@@ -35,6 +35,7 @@ Most important first. Everything is under the **Geiru Context Suite** category.
 | **Geiru Keystone** | Puts clip 1's first frame (the keystone) into every shot. |
 | **Geiru Keystone Attention** | Makes the keystone pull harder than the carried frames on the lighting blocks, holding clip 1's brightness. |
 | **Geiru Context Noise** | ethanfel's context noise on the held frames, so H3 doesn't copy them too exactly. |
+| **Geiru Motion Context Adapter** | Adds the degradation protection to NikoDemon80's H3 Motion Context chains and Chain Upscale, from one node. |
 | **Geiru Hybrid Windows** | One long render (a minute or more) in overlapping windows, with the keystone in every window. |
 | **Geiru Window Director** | Optional, after Hybrid Windows: build the render one window at a time. |
 | **Geiru Late Lock** | Picks the step Keystone's latents come in, so the shot picks its own pose first. |
@@ -104,6 +105,42 @@ Put it on the model line right before the guider and plug Keystone's `av_latent`
 ## Geiru Context Noise
 
 ethanfel's context noise on Geiru Context's held frames: most noise at the start of the held context, none at the join, so H3 reads the context instead of copying it. Strength 1, fade linear.
+
+## Geiru Motion Context Adapter
+
+A node in this suite that gives NikoDemon80's [H3 Motion Context](https://github.com/NikoDemon80/ComfyUI-H3-Motion-Context) chains this suite's degradation protection (Keystone, Keystone Attention, Context Noise, and optionally the capstone), from one node. Install this suite next to H3 Motion Context and add the adapter to your Motion Context workflow.
+
+**Needs H3 Motion Context 0.9 or newer.** On an older version it stops with an error saying so.
+
+**Wiring:**
+
+- H3 Motion Context's `latent` output → the adapter's `latent` → the sampler's `latent_image`
+- model → the adapter's `model` → the guider
+
+Motion Context has to be on **masked** hold. The adapter stops with an error that says what to fix if it isn't, or if anything else is wired wrong, so a render never quietly comes out unprotected.
+
+**Refine pass:** the wire decides. Send the adapter's `model` to the refine too and the refine is protected. Send it the model from before the adapter and the refine runs plain. The held frames come back exactly as they were either way.
+
+**Chain Upscale:** nothing to wire. Each clip remembers how it was protected, and Chain Upscale protects it the same way. For a chain made without the adapter, drop one into the upscale workflow, set it to **Upscale Only**, and leave it unwired.
+
+| `degradation_protection` | Low-res chain | Upscale |
+|---|---|---|
+| off | not protected | not protected |
+| Motion Context | protected | not protected |
+| MC and Upscale (default) | protected | protected |
+| Upscale Only | not protected | protected |
+
+| Setting | Meaning |
+|---|---|
+| `source_clip` | The clip the keystone comes from. 1 by default; set it to the first clip of a new scene. |
+| `keystone` | The source clip's first frame in latent 0 while sampling. On by default. |
+| `keystone_attention` | How much harder the keystone pulls. 10 (default); 1 = off. |
+| `block_mode` / `blocks` | `lighting blocks`, or `custom blocks` with your own list. |
+| `head_chunks` | Memory use for keystone attention. 0 = auto. Same result either way. |
+| `context_noise` / `context_noise_fade` | Context noise on the held frames. 0.8 (default); 0 = off. |
+| `capstone` | off (default), or the step the source clip's last frame comes in at the back. |
+
+The first clip, and every clip up to `source_clip`, passes through untouched.
 
 ## Geiru Hybrid Windows
 

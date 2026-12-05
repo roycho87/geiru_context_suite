@@ -26,5 +26,14 @@ _HW_NODES, _HW_NAMES = {**_HW_NODES, **_IO_NODES, **_TRIM_NODES}, {**_HW_NAMES, 
 NODE_CLASS_MAPPINGS = {**NODE_CLASS_MAPPINGS, **_CHAIN_NODES, **_KEY_NODES, **_NOISE_NODES, **_KA_NODES, **_HW_NODES}
 NODE_DISPLAY_NAME_MAPPINGS = {**NODE_DISPLAY_NAME_MAPPINGS, **_CHAIN_NAMES, **_KEY_NAMES, **_NOISE_NAMES, **_KA_NAMES, **_HW_NAMES}
 
+# Geiru Motion Context Adapter: the suite's degradation protection for NikoDemon's H3 Motion Context chains and
+# H3 Chain Upscale. Loaded on its own, so a problem here can't stop the rest of the pack loading.
+try:
+    from .geiru_motion_context_adapter import NODE_CLASS_MAPPINGS as _MCA_NODES, NODE_DISPLAY_NAME_MAPPINGS as _MCA_NAMES
+    NODE_CLASS_MAPPINGS = {**NODE_CLASS_MAPPINGS, **_MCA_NODES}
+    NODE_DISPLAY_NAME_MAPPINGS = {**NODE_DISPLAY_NAME_MAPPINGS, **_MCA_NAMES}
+except Exception as _e:
+    print(f"[Geiru Context Suite] Geiru Motion Context Adapter not loaded: {_e}")
+
 WEB_DIRECTORY = "./web"
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]
