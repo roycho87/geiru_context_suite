@@ -121,7 +121,7 @@ Motion Context has to be on **masked** hold. The adapter stops with an error tha
 
 **Refine pass:** the wire decides. Send the adapter's `model` to the refine too and the refine is protected. Send it the model from before the adapter and the refine runs plain. The held frames come back exactly as they were either way.
 
-**Chain Upscale:** nothing to wire. Each clip remembers how it was protected, and Chain Upscale protects it the same way. For a chain made without the adapter, drop one into the upscale workflow, set it to **Upscale Only**, and leave it unwired.
+**Chain Upscale:** to get upscale protection, the adapter needs to be in the upscale workflow (wired or not), set to **MC and Upscale** or **Upscale Only**.
 
 | `degradation_protection` | Low-res chain | Upscale |
 |---|---|---|
