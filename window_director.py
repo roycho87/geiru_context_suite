@@ -555,11 +555,11 @@ def run_directed(d, api, state):
         _send(_status(meta, name, msg))
         return made_so_far()
 
-    _drop_from(folder, target)
     load_upto(target - 1)
-    render(target - 1, reroll)
+    render(target - 1, reroll)             # saved over the old window only once it is finished
     meta.update(approved=target - 1, pending=target, blended=False)
     _write_meta(folder, meta)
+    _drop_from(folder, target + 1)         # the later windows go only now: a cancelled run keeps the take as it was
     msg = f"window {target} of {n} ready to look at"
     _send(_status(meta, name, msg))
     return made_so_far(target - 1)
@@ -664,6 +664,10 @@ try:
 
     @PromptServer.instance.routes.post("/geiru_window_director/reset")
     async def _route_reset(request):
+        from .clown_chain import _reject_csrf          # only this ComfyUI page may clear a run
+        blocked = _reject_csrf(request, web)
+        if blocked is not None:
+            return blocked
         try:
             body = await request.json()
         except Exception:

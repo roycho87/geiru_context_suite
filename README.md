@@ -17,7 +17,7 @@ This suite builds on other people's work. All credit to them:
 - **ckinpdx**: Carry Attention in [ComfyUI-MMH3Tools](https://github.com/ckinpdx/ComfyUI-MMH3Tools), which led to Geiru Keystone Attention.
 - **TrentHunter82**: [TrentNodes](https://github.com/TrentHunter82/TrentNodes). Its degrade node showed how much a clean frame 0 matters (the idea behind Keystone).
 - **justinthevoid**: Window Director's **Replace selected** ([PR #6](https://github.com/roycho87/geiru_context_suite/pull/6)).
-- **speedyrulz**: spying on his [fork](https://github.com/speedyrulz/geiru_context_suite) pointed out a bunch of mistakes I made with the default settings (Geiru Context, Geiru Anchoring).
+- **speedyrulz**: spying on his [fork](https://github.com/speedyrulz/geiru_context_suite) pointed out a bunch of mistakes I made with the default settings, and a good number of the fixes and improvements here came from it.
 - Everyone on the Banodoco Discord and r/StableDiffusion who tested, argued and shared results.
 
 ## The problem, and the fix

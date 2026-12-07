@@ -620,9 +620,9 @@ class H3ClownShotCounter:
     @staticmethod
     def _saved_shot(latent_prefix):
         import re, folder_paths
-        out_dir = os.path.abspath(folder_paths.get_output_directory())
-        full = os.path.abspath(os.path.join(out_dir, str(latent_prefix).strip()))
-        if not full.startswith(out_dir):
+        from .geiru_latent_io import _under_root
+        full = _under_root(folder_paths.get_output_directory(), str(latent_prefix))
+        if not full:
             return 0
         folder, name = os.path.dirname(full), os.path.basename(full)
         if not os.path.isdir(folder):
@@ -635,10 +635,12 @@ class H3ClownShotCounter:
     def _auto_mode_only(latent_prefix):
         """True if the folder only has auto-mode saves (name_00001_.safetensors), which the count ignores."""
         import re, folder_paths
-        out_dir = os.path.abspath(folder_paths.get_output_directory())
-        full = os.path.abspath(os.path.join(out_dir, str(latent_prefix).strip()))
+        from .geiru_latent_io import _under_root
+        full = _under_root(folder_paths.get_output_directory(), str(latent_prefix))
+        if not full:
+            return False
         folder, name = os.path.dirname(full), os.path.basename(full)
-        if not full.startswith(out_dir) or not os.path.isdir(folder):
+        if not os.path.isdir(folder):
             return False
         auto = re.compile(re.escape(name) + r"_\d{5}_\.safetensors$")
         return any(auto.match(f) for f in os.listdir(folder))

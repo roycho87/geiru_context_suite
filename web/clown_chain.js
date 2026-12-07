@@ -108,11 +108,11 @@ async function firstClipExists(pair) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ latent_path: loadPath(pair), clip_index: 1 }),
     });
-    if (!r.ok) return false;
+    if (!r.ok) return null;          // refused or failed: not known, so nothing must be queued
     const j = await r.json();
     return !!j.exists;
   } catch (e) {
-    return false;
+    return null;
   }
 }
 
@@ -123,11 +123,11 @@ async function clearLatents(pair) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ latent_path: loadPath(pair) }),
     });
-    if (!r.ok) return 0;
+    if (!r.ok) return null;
     const j = await r.json();
     return j.removed | 0;
   } catch (e) {
-    return 0;
+    return null;
   }
 }
 
@@ -231,15 +231,22 @@ function resetFirst(ctrl) {
   return true;
 }
 
+const CHECK_FAILED = "check failed";
+const CHECK_MSG = "ComfyUI refused the check - nothing queued. See its console.";
+
 async function startChain(ctrl) {
   const pair = findPair(ctrl);
   if (!pair) return false;
   const load = readClip(pair.load);
   const save = readClip(pair.save);
   const atFirst = load === 0 && save <= 1;
-  if (atFirst && !(await firstClipExists(pair))) {
-    await queueOnce(ctrl);
-    return true;
+  if (atFirst) {
+    const exists = await firstClipExists(pair);
+    if (exists === null) return CHECK_FAILED;
+    if (!exists) {
+      await queueOnce(ctrl);
+      return true;
+    }
   }
   if (!advance(ctrl)) return false;
   await queueOnce(ctrl);
@@ -249,9 +256,29 @@ async function startChain(ctrl) {
 async function queueOnce(ctrl) {
   const pair = findPair(ctrl);
   if (!pair) return;
-  ctrl._clownChain.awaiting = true;
+  const c = ctrl._clownChain;
+  c.awaiting = true;
+  c.started = false;
   live = ctrl;
-  await app.queuePrompt(0, 1);
+  let queued = true;
+  try {
+    const res = await app.queuePrompt(0, 1);
+    if (res === false) queued = false;
+  } catch (err) {
+    queued = false;
+  }
+  if (queued) {
+    // ComfyUI can turn a run down before it starts (a missing input, a bad value): then no "finished" or "failed"
+    // message ever comes, so check that it actually started or is waiting in the queue
+    await new Promise((r) => setTimeout(r, 1500));
+    if (c.awaiting && !c.started) {
+      try {
+        const q = await (await api.fetchApi("/queue")).json();
+        if (!(q.queue_running?.length || q.queue_pending?.length)) queued = false;
+      } catch (err) { /* can't tell: keep waiting */ }
+    }
+  }
+  if (!queued && c.awaiting) stopChain(ctrl);      // turned down: give the buttons back
 }
 
 function onPromptDone(ok) {
@@ -284,6 +311,7 @@ function onPromptDone(ok) {
   queueOnce(ctrl);
 }
 
+api.addEventListener("execution_start", () => { if (live?._clownChain) live._clownChain.started = true; });
 api.addEventListener("execution_success", () => onPromptDone(true));
 api.addEventListener("execution_error", () => onPromptDone(false));
 api.addEventListener("execution_interrupted", () => onPromptDone(false));
@@ -356,7 +384,9 @@ app.registerExtension({
         this._clownChain.chaining = true;
         this._clownChain.remaining = readSegments(this);
         paint(this);
-        if (!await startChain(this)) stopChain(this);
+        const started = await startChain(this);
+        if (started !== true) stopChain(this);
+        if (started === CHECK_FAILED && this._clownChain?.meta) this._clownChain.meta.textContent = CHECK_MSG;
       };
       resetBtn.onclick = (e) => {
         e.stopPropagation();
@@ -372,12 +402,15 @@ app.registerExtension({
           paint(this);
           return;
         }
+        if (!window.confirm(`Delete the saved chain clips in "${loadPath(pair)}"? This can't be undone.`)) return;
         const n = await clearLatents(pair);
         paint(this);
         if (this._clownChain?.meta) {
-          this._clownChain.meta.textContent = n
-            ? `Removed ${n} numbered slot${n === 1 ? "" : "s"}. Custom names kept.`
-            : "No numbered chain slots to remove.";
+          this._clownChain.meta.textContent = n === null
+            ? "ComfyUI refused the request - nothing removed. See its console."
+            : n
+              ? `Removed ${n} numbered slot${n === 1 ? "" : "s"}. Custom names kept.`
+              : "No numbered chain slots to remove.";
         }
       };
       paint(this);

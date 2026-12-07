@@ -131,16 +131,26 @@ def _cpu(t):
     return None if t is None else t.detach().to("cpu")
 
 
-def _save_progress(run_id, **data):
+def _window_path(wi):
+    return os.path.join(os.path.dirname(_progress_path()), f"window_{int(wi):03d}.pt")
+
+
+def _save_progress(run_id, wi, window, **data):
+    """After window wi: its own latents go in their own small file, then the manifest that counts it. The manifest
+    goes last, so a crash in between leaves the one before, which doesn't count the half-saved window."""
+    wp = _window_path(wi)
+    torch.save(window, wp + ".tmp")
+    os.replace(wp + ".tmp", wp)
     path = _progress_path()
     tmp = path + ".tmp"
-    torch.save({"run_id": run_id, **data}, tmp)
+    torch.save({"run_id": run_id, "per_window": True, **data}, tmp)
     os.replace(tmp, path)
     return path
 
 
 def _load_progress(run_id):
-    """The saved progress of this exact run if it crashed partway, else None."""
+    """The saved progress of this exact run if it crashed partway, else None: the manifest, plus "windows", the
+    latents each finished window made."""
     path = _progress_path()
     if not os.path.isfile(path):
         return None
@@ -149,15 +159,35 @@ def _load_progress(run_id):
     except Exception as e:
         logging.warning(f"[{WHO}] crash protection: couldn't read the saved progress ({e}) - starting from the beginning")
         return None
+    if not data.get("per_window"):
+        logging.info(f"[{WHO}] crash protection: the saved progress is from an older version and can't be picked up - "
+                     f"removed, starting from the beginning")
+        _clear_progress()
+        return None
     if data.get("run_id") != run_id:
         logging.info(f"[{WHO}] crash protection: the saved progress is from a different run - starting from the beginning")
         return None
+    wins = []
+    try:
+        for wi in range(int(data["next_window"])):
+            wins.append(torch.load(_window_path(wi), map_location="cpu", weights_only=True))
+    except Exception as e:
+        logging.warning(f"[{WHO}] crash protection: a saved window couldn't be read ({e}) - starting from the beginning")
+        return None
+    data["windows"] = wins
     return data
 
 
 def _clear_progress():
     path = _progress_path()
-    for f in (path, path + ".tmp"):
+    d = os.path.dirname(path)
+    files = [path, path + ".tmp"]
+    try:
+        files += [os.path.join(d, f) for f in os.listdir(d)
+                  if f.startswith("window_") and f.endswith((".pt", ".pt.tmp"))]
+    except Exception:
+        pass
+    for f in files:
         try:
             if os.path.isfile(f):
                 os.remove(f)
@@ -428,6 +458,7 @@ def _hybrid(executor, guider, sigmas, extra_args, callback, noise, latent_image,
     st = to_store(unpack(ms.noise_scaling(sigmas[0], noise, latent_image)))
     pins = [p.clone() for p in clean_parts]             # clean guess for each position, from the window that made it
     done = [set() for _ in shapes]
+    made = [[] for _ in shapes]                         # the latents the last window made, per stream
     per_window = [model.map_context_window_to_modalities(w, shapes, h.dim) if multi else [w] for w in windows]
     detail = None
     if h.detail_latent is not None:
@@ -695,6 +726,7 @@ def _hybrid(executor, guider, sigmas, extra_args, callback, noise, latent_image,
     def keep(wi, out, x0):
         for mi in range(len(shapes)):
             new = [i for i in per_window[wi][mi] if i not in done[mi]]
+            made[mi] = new                                   # what crash protection saves for this window
             if new:
                 sl = _ix(dims[mi], new)
                 st[mi][sl] = out[mi][sl].to(st[mi].dtype)
@@ -709,9 +741,15 @@ def _hybrid(executor, guider, sigmas, extra_args, callback, noise, latent_image,
         saved = _load_progress(run_id)
         if saved is not None:
             dev = st[0].device
-            st = [t.to(device=dev, dtype=p.dtype) for t, p in zip(saved["st"], st)]
-            pins = [t.to(device=dev, dtype=p.dtype) for t, p in zip(saved["pins"], pins)]
-            done = [set(d) for d in saved["done"]]
+            for w in saved["windows"]:                       # put each finished window's own latents back
+                for mi in range(len(shapes)):
+                    new = w["idx"][mi]
+                    if not new:
+                        continue
+                    sl = _ix(dims[mi], new)
+                    st[mi][sl] = w["st"][mi].to(device=st[mi].device, dtype=st[mi].dtype)
+                    pins[mi][sl] = w["pins"][mi].to(device=pins[mi].device, dtype=pins[mi].dtype)
+                    done[mi].update(new)
             key_src = None if saved["key_src"] is None else saved["key_src"].to(device=dev, dtype=st[0].dtype)
             cap_src = None if saved["cap_src"] is None else saved["cap_src"].to(device=dev, dtype=st[0].dtype)
             start = int(saved["next_window"])
@@ -725,8 +763,12 @@ def _hybrid(executor, guider, sigmas, extra_args, callback, noise, latent_image,
         if not h.crash_protection:
             return
         try:
-            path = _save_progress(run_id, st=[_cpu(t) for t in st], pins=[_cpu(t) for t in pins],
-                                  done=[sorted(d) for d in done], key_src=_cpu(key_src), cap_src=_cpu(cap_src),
+            window = {"idx": [list(m) for m in made],
+                      "st": [_cpu(st[mi][_ix(dims[mi], made[mi])]) if made[mi] else torch.zeros(0)
+                             for mi in range(len(shapes))],
+                      "pins": [_cpu(pins[mi][_ix(dims[mi], made[mi])]) if made[mi] else torch.zeros(0)
+                               for mi in range(len(shapes))]}
+            path = _save_progress(run_id, next_window - 1, window, key_src=_cpu(key_src), cap_src=_cpu(cap_src),
                                   next_window=next_window, **{"pass": counter["pass"]})
             logging.info(f"[{WHO}] crash protection: progress saved after window {next_window} ({path})")
         except Exception as e:
