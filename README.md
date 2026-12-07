@@ -215,7 +215,7 @@ Goes between Keystone and the sampler. For the first `swap_step` steps the slot 
 
 ## Geiru Anchoring
 
-Like Geiru Context, but holds a source's frames at the end of the shot. **When bridging two clips:** `tail_frames` 56, `drop_first` 17. H3 tends to match a clip's quality to the side that gives it more context. When the clip the bridge leads into is the stronger one, a longer tail than Context's head pulls the bridge up to that clip's quality. That is the only reason for 56; the default is 39. Keystone and Late Lock skip the capstone when Anchoring is used.
+Like Geiru Context, but holds a source's frames at the end of the shot. **When bridging two clips:** H3 tends to match a clip's quality to the side that gives it more context. Giving the stronger clip the longer hold pulls the bridge toward that clip's quality. Keystone and Late Lock skip the capstone when Anchoring is used.
 
 ## Geiru Shot Counter
 
