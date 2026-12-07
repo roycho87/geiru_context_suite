@@ -606,13 +606,13 @@ class H3ClownShotCounter:
             "required": {
                 "shot_number": ("INT", {"default": 1, "min": 1, "max": 99999}),
                 "shot_counter": (["increment after accept", "increment", "decrement", "fixed", "follow motion context"],
-                                 {"default": "increment after accept",
+                                 {"default": "follow motion context",
                                   "tooltip": "classic mode only. increment / decrement: +1 / -1 each time you hit run. increment after accept: +1 after an accepted Prophecy run. fixed: never. "
                                              "follow motion context: copies the Save Latent's clip_index (Geiru or Motion Context) each run (the Chain node's count); never changes it."}),
                 "use_classic_counter": ("BOOLEAN", {"default": True, "label_on": "classic (the shot_number box)",
                                                     "label_off": "count saved latents",
                                                     "tooltip": "Off = shot = highest saved latent in latent_prefix + 1, worked out at run time. Works with batches."}),
-                "latent_prefix": ("STRING", {"default": "h3_prophecy_test/clip",
+                "latent_prefix": ("STRING", {"default": "h3_context/clip",
                                              "tooltip": "count mode: the Save Latent filename_prefix (files <prefix>_00001.safetensors ...)."}),
             }
         }
