@@ -17,6 +17,7 @@ This suite builds on other people's work. All credit to them:
 - **ckinpdx**: Carry Attention in [ComfyUI-MMH3Tools](https://github.com/ckinpdx/ComfyUI-MMH3Tools), which led to Geiru Keystone Attention.
 - **TrentHunter82**: [TrentNodes](https://github.com/TrentHunter82/TrentNodes). Its degrade node showed how much a clean frame 0 matters (the idea behind Keystone).
 - **justinthevoid**: Window Director's **Replace selected** ([PR #6](https://github.com/roycho87/geiru_context_suite/pull/6)).
+- **speedyrulz**: spying on his [fork](https://github.com/speedyrulz/geiru_context_suite) pointed out a bunch of mistakes I made with the default settings (Geiru Context, Geiru Anchoring), and the idea that `last_shot` 0 on Context Trim means no last clip.
 - Everyone on the Banodoco Discord and r/StableDiffusion who tested, argued and shared results.
 
 ## The problem, and the fix
@@ -250,7 +251,7 @@ Copies of the Save Latent and Load Latent nodes from **NikoDemon80**'s [ComfyUI-
 
 ## Geiru Context Trim
 
-Goes between the decode and the video save. With `overlap_frames` 39 and `drop_last` 17 (the same as Geiru Context), it cuts the held 22 frames off the front of every clip but the first, and 17 off the end of every clip but the last, so the saved clips join back to back. Sound is cut to match. Connect the Shot Counter's `shot_number` and set `first_shot` / `last_shot` so the first and last clips keep their ends. The sound trimming follows the Trim node in nikodemon's Motion Context.
+Goes between the decode and the video save. With `overlap_frames` 39 and `drop_last` 17 (the same as Geiru Context), it cuts the held 22 frames off the front of every clip but the first, and 17 off the end of every clip but the last, so the saved clips join back to back. Sound is cut to match. Connect the Shot Counter's `shot_number` and set `first_shot` / `last_shot` so the first and last clips keep their ends. Set `last_shot` to 0 when there is no last clip yet: the end is then cut off every clip. The sound trimming follows the Trim node in nikodemon's Motion Context.
 
 ## Example workflows
 

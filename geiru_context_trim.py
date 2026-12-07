@@ -54,7 +54,8 @@ class GeiruH3ContextTrimExperimental:
                     "tooltip": "Number of the first clip. Its front is kept. Needs shot_number."}),
                 "last_shot": ("INT", {
                     "default": 10, "min": -9999, "max": 99999,
-                    "tooltip": "Number of the last clip. Its end is kept. Needs shot_number."}),
+                    "tooltip": "Number of the last clip. Its end is kept. 0 = no last clip: the end is cut "
+                               "off every clip. Needs shot_number."}),
                 "fps": ("FLOAT", {
                     "default": 24.0, "min": 1.0, "max": 240.0, "step": 0.001,
                     "tooltip": "Frame rate, to turn frames into sound duration. Match Create Video."}),
@@ -76,9 +77,12 @@ class GeiruH3ContextTrimExperimental:
         is_first = is_last = False
         if shot_number is not None:
             shot = int(shot_number)
-            is_first, is_last = shot <= int(first_shot), shot >= int(last_shot)
+            last = int(last_shot)
+            is_first = shot <= int(first_shot)
+            is_last = last > 0 and shot >= last          # 0 = no last clip: every clip's end is cut
             where = "first clip" if is_first else ("last clip" if is_last else "middle clip")
-            print(f"[{WHO}] shot {shot} of {int(first_shot)}..{int(last_shot)}: {where}")
+            span = f"{int(first_shot)}..{last}" if last > 0 else f"{int(first_shot)}.. (no last clip set)"
+            print(f"[{WHO}] shot {shot} of {span}: {where}")
         else:
             print(f"[{WHO}] no shot_number: cutting both ends (connect your Shot Counter so the first "
                   "and last clip keep theirs)")
