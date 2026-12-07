@@ -87,7 +87,7 @@ Copies the previous shot's real latents into the start of this shot and masks th
 |---|---|
 | `placement` | `keystone front` (default, recommended), `keystone front + back`, `capstone front + back`, `keystone front + capstone back`. |
 | `source_clip` | The clip they come from (1 by default). Change it when the scene changes. |
-| `latent_folder` | Your chain's Save Latent folder (e.g. `h3_ref2va`). Empty = use the source clip input. |
+| `latent_folder` | Your chain's Save Latent folder (e.g. `h3_context`). Empty = use the source clip input. |
 
 ## Geiru Keystone Attention
 
@@ -243,7 +243,7 @@ Copies of the Save Latent and Load Latent nodes from **NikoDemon80**'s [ComfyUI-
 
 | Node | Setting | Meaning |
 |---|---|---|
-| Save | `filename_prefix` | Folder and name under ComfyUI's output folder, e.g. `h3_ref2va/clip`. |
+| Save | `filename_prefix` | Folder and name under ComfyUI's output folder, e.g. `h3_context/clip`. |
 | Save | `clip_index` | Which clip this is. Clip 2 is saved as `clip_00002.safetensors`; a re-roll overwrites it. 0 saves a new file every run. |
 | Load | `latent_path` | The chain folder (the same folder Save uses). |
 | Load | `clip_index` | The clip to continue from. 0 on the first clip, which loads nothing. |

@@ -186,9 +186,9 @@ class H3ClownKeyframe:
                                                    "single-frame latent) come from."}),
                 "shot_number": ("INT", {"forceInput": True, "tooltip": "From Geiru Shot Counter. Skips the source clip's "
                                                                        "shot and earlier."}),
-                "latent_folder": ("STRING", {"default": "",
+                "latent_folder": ("STRING", {"default": "h3_context",
                                              "tooltip": "The folder your chain saves its latents in (the Save Latent "
-                                                        "filename folder, e.g. h3_ref2va). When set, Keystone loads "
+                                                        "filename folder, e.g. h3_context). When set, Keystone loads "
                                                         "source_clip from it itself, so source_clip is the only number "
                                                         "to change, and the source clip input isn't needed. Empty = use "
                                                         "the source clip input."}),

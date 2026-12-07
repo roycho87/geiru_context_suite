@@ -1645,7 +1645,7 @@
       "widgets_values": {
         "frame_rate": 24,
         "loop_count": 0,
-        "filename_prefix": "h3_ref2va/clip",
+        "filename_prefix": "h3_context/clip",
         "format": "video/h264-mp4",
         "pix_fmt": "yuv420p",
         "crf": 16,
@@ -1662,7 +1662,7 @@
       "widgets_values_named": {
         "frame_rate": 24,
         "loop_count": 0,
-        "filename_prefix": "h3_ref2va/clip",
+        "filename_prefix": "h3_context/clip",
         "format": "video/h264-mp4",
         "pix_fmt": "yuv420p",
         "crf": 16,
@@ -1703,10 +1703,10 @@
         }
       },
       "widgets_values": [
-        "GEIRU TONEIDO DEFAULT: the default Geiru Context workflow. A Geiru Chain workflow with Geiru Context Noise, Geiru Keystone and Geiru Keystone Attention. Geiru Context -> Context Noise -> Keystone -> sampler, with the model plugged through Context Noise, Keystone and Keystone Attention to the guider. Geiru Context's degradation_protection switch turns Keystone, Keystone Attention and Context Noise on or off together: on for long stretches of one scene, off around cuts.\n\nCONTEXT NOISE is set to 1. If the scene cuts, first try prompting more deliberately. If that doesn't work, turning the noise down to 0.8 is optional, but it may cause the image to degrade faster.\n\nGEIRU KEYSTONE locks clip 1's first frame (keystone) into the start of every shot. source_clip on Keystone picks which clip it comes from (1 by default), and Keystone loads that clip itself from latent_folder (h3_ref2va, the folder this chain saves to). To switch the source when the scene changes, just change source_clip. With the model plugged through Keystone, the real frame 0 is put back after sampling. Skips the first shot.\n\nGEIRU KEYSTONE ATTENTION makes the keystone pull harder than the carried context (the held frames from the last clip), on the lighting blocks (31-33, 36-44, 47). It helps hold clip 1's brightness and look down a long chain. balance 20 = the keystone pulls 20 times harder than the context; the context gives up exactly what the keystone gains, and the prompt, references, sound and new frames keep their normal share. 1 = off. custom blocks lets you type your own blocks.\n\nHOW TO USE\n\nUse the buttons on the GEIRU CHAIN node, not ComfyUI's Run:\n\u2022 Run / Re-roll: make the current clip again (change the seed for a new take)\n\u2022 Approve: keep this clip and make the next one\n\u2022 Chain: keep approving automatically (segments = how many clips, 0 = until Stop)\n\u2022 Reset: back to the start (Load 0 / Save 1)\n\u2022 Clear latents: delete the saved clips in the folder\n\nFirst clip: Load 0 / Save 1 (nothing is loaded, it starts fresh).\nThen Load 1 / Save 2, and so on. The buttons step these for you.\n\nLoad, Save and Geiru Chain must stay inside the \"Context + Load/Save + Chain\" group or the buttons do nothing.\n\nGEIRU CONTEXT TRIM cuts the overlap off each clip before it is saved to output/h3_ref2va/, so the clips join back to back with no extra cutting: the held 22 frames come off the front of every clip but the first, and 17 come off the end of every clip but the last. Set last_shot on Context Trim to the number of clips in your chain.\n\nLength must be 17k+5 frames (192 = 8 s, 243 = 10 s, 362 = 15 s).\nSet resolution and length on the PROMPT node (480x864 = 9:16 at 0.5 MP).\n\nRefer to pictures in the prompt as <Picture 1>, <Picture 2>... in the order they plug into ref_image_0, ref_image_1..."
+        "GEIRU TONEIDO DEFAULT: the default Geiru Context workflow. A Geiru Chain workflow with Geiru Context Noise, Geiru Keystone and Geiru Keystone Attention. Geiru Context -> Context Noise -> Keystone -> sampler, with the model plugged through Context Noise, Keystone and Keystone Attention to the guider. Geiru Context's degradation_protection switch turns Keystone, Keystone Attention and Context Noise on or off together: on for long stretches of one scene, off around cuts.\n\nCONTEXT NOISE is set to 0.8.\n\nGEIRU KEYSTONE locks clip 1's first frame (keystone) into the start of every shot. source_clip on Keystone picks which clip it comes from (1 by default), and Keystone loads that clip itself from latent_folder (h3_context, the folder this chain saves to). To switch the source when the scene changes, just change source_clip. With the model plugged through Keystone, the real frame 0 is put back after sampling. Skips the first shot.\n\nGEIRU KEYSTONE ATTENTION makes the keystone pull harder than the carried context (the held frames from the last clip), on the lighting blocks (31-33, 36-44, 47). It helps hold clip 1's brightness and look down a long chain. balance 10 = the keystone pulls 10 times harder than the context; the context gives up exactly what the keystone gains, and the prompt, references, sound and new frames keep their normal share. 1 = off. custom blocks lets you type your own blocks.\n\nHOW TO USE\n\nUse the buttons on the GEIRU CHAIN node, not ComfyUI's Run:\n\u2022 Run / Re-roll: make the current clip again (change the seed for a new take)\n\u2022 Approve: keep this clip and make the next one\n\u2022 Chain: keep approving automatically (segments = how many clips, 0 = until Stop)\n\u2022 Reset: back to the start (Load 0 / Save 1)\n\u2022 Clear latents: delete the saved clips in the folder\n\nFirst clip: Load 0 / Save 1 (nothing is loaded, it starts fresh).\nThen Load 1 / Save 2, and so on. The buttons step these for you.\n\nLoad, Save and Geiru Chain must stay inside the \"Context + Load/Save + Chain\" group or the buttons do nothing.\n\nGEIRU CONTEXT TRIM cuts the overlap off each clip before it is saved to output/h3_context/, so the clips join back to back with no extra cutting: the held 22 frames come off the front of every clip but the first, and 17 come off the end of every clip but the last. last_shot on Context Trim is 0: 17 frames come off the end of every clip. Set it to the number of your last clip to keep that clip's end.\n\nLength must be 17k+5 frames (192 = 8 s, 243 = 10 s, 362 = 15 s).\nSet resolution and length on the PROMPT node (480x864 = 9:16 at 0.5 MP).\n\nRefer to pictures in the prompt as <Picture 1>, <Picture 2>... in the order they plug into ref_image_0, ref_image_1..."
       ],
       "widgets_values_named": {
-        "text": "GEIRU TONEIDO DEFAULT: the default Geiru Context workflow. A Geiru Chain workflow with Geiru Context Noise, Geiru Keystone and Geiru Keystone Attention. Geiru Context -> Context Noise -> Keystone -> sampler, with the model plugged through Context Noise, Keystone and Keystone Attention to the guider. Geiru Context's degradation_protection switch turns Keystone, Keystone Attention and Context Noise on or off together: on for long stretches of one scene, off around cuts.\n\nCONTEXT NOISE is set to 1. If the scene cuts, first try prompting more deliberately. If that doesn't work, turning the noise down to 0.8 is optional, but it may cause the image to degrade faster.\n\nGEIRU KEYSTONE locks clip 1's first frame (keystone) into the start of every shot. source_clip on Keystone picks which clip it comes from (1 by default), and Keystone loads that clip itself from latent_folder (h3_ref2va, the folder this chain saves to). To switch the source when the scene changes, just change source_clip. With the model plugged through Keystone, the real frame 0 is put back after sampling. Skips the first shot.\n\nGEIRU KEYSTONE ATTENTION makes the keystone pull harder than the carried context (the held frames from the last clip), on the lighting blocks (31-33, 36-44, 47). It helps hold clip 1's brightness and look down a long chain. balance 20 = the keystone pulls 20 times harder than the context; the context gives up exactly what the keystone gains, and the prompt, references, sound and new frames keep their normal share. 1 = off. custom blocks lets you type your own blocks.\n\nHOW TO USE\n\nUse the buttons on the GEIRU CHAIN node, not ComfyUI's Run:\n\u2022 Run / Re-roll: make the current clip again (change the seed for a new take)\n\u2022 Approve: keep this clip and make the next one\n\u2022 Chain: keep approving automatically (segments = how many clips, 0 = until Stop)\n\u2022 Reset: back to the start (Load 0 / Save 1)\n\u2022 Clear latents: delete the saved clips in the folder\n\nFirst clip: Load 0 / Save 1 (nothing is loaded, it starts fresh).\nThen Load 1 / Save 2, and so on. The buttons step these for you.\n\nLoad, Save and Geiru Chain must stay inside the \"Context + Load/Save + Chain\" group or the buttons do nothing.\n\nGEIRU CONTEXT TRIM cuts the overlap off each clip before it is saved to output/h3_ref2va/, so the clips join back to back with no extra cutting: the held 22 frames come off the front of every clip but the first, and 17 come off the end of every clip but the last. Set last_shot on Context Trim to the number of clips in your chain.\n\nLength must be 17k+5 frames (192 = 8 s, 243 = 10 s, 362 = 15 s).\nSet resolution and length on the PROMPT node (480x864 = 9:16 at 0.5 MP).\n\nRefer to pictures in the prompt as <Picture 1>, <Picture 2>... in the order they plug into ref_image_0, ref_image_1..."
+        "text": "GEIRU TONEIDO DEFAULT: the default Geiru Context workflow. A Geiru Chain workflow with Geiru Context Noise, Geiru Keystone and Geiru Keystone Attention. Geiru Context -> Context Noise -> Keystone -> sampler, with the model plugged through Context Noise, Keystone and Keystone Attention to the guider. Geiru Context's degradation_protection switch turns Keystone, Keystone Attention and Context Noise on or off together: on for long stretches of one scene, off around cuts.\n\nCONTEXT NOISE is set to 0.8.\n\nGEIRU KEYSTONE locks clip 1's first frame (keystone) into the start of every shot. source_clip on Keystone picks which clip it comes from (1 by default), and Keystone loads that clip itself from latent_folder (h3_context, the folder this chain saves to). To switch the source when the scene changes, just change source_clip. With the model plugged through Keystone, the real frame 0 is put back after sampling. Skips the first shot.\n\nGEIRU KEYSTONE ATTENTION makes the keystone pull harder than the carried context (the held frames from the last clip), on the lighting blocks (31-33, 36-44, 47). It helps hold clip 1's brightness and look down a long chain. balance 10 = the keystone pulls 10 times harder than the context; the context gives up exactly what the keystone gains, and the prompt, references, sound and new frames keep their normal share. 1 = off. custom blocks lets you type your own blocks.\n\nHOW TO USE\n\nUse the buttons on the GEIRU CHAIN node, not ComfyUI's Run:\n\u2022 Run / Re-roll: make the current clip again (change the seed for a new take)\n\u2022 Approve: keep this clip and make the next one\n\u2022 Chain: keep approving automatically (segments = how many clips, 0 = until Stop)\n\u2022 Reset: back to the start (Load 0 / Save 1)\n\u2022 Clear latents: delete the saved clips in the folder\n\nFirst clip: Load 0 / Save 1 (nothing is loaded, it starts fresh).\nThen Load 1 / Save 2, and so on. The buttons step these for you.\n\nLoad, Save and Geiru Chain must stay inside the \"Context + Load/Save + Chain\" group or the buttons do nothing.\n\nGEIRU CONTEXT TRIM cuts the overlap off each clip before it is saved to output/h3_context/, so the clips join back to back with no extra cutting: the held 22 frames come off the front of every clip but the first, and 17 come off the end of every clip but the last. last_shot on Context Trim is 0: 17 frames come off the end of every clip. Set it to the number of your last clip to keep that clip's end.\n\nLength must be 17k+5 frames (192 = 8 s, 243 = 10 s, 362 = 15 s).\nSet resolution and length on the PROMPT node (480x864 = 9:16 at 0.5 MP).\n\nRefer to pictures in the prompt as <Picture 1>, <Picture 2>... in the order they plug into ref_image_0, ref_image_1..."
       },
       "color": "#432",
       "bgcolor": "#653"
@@ -1775,13 +1775,13 @@
         }
       },
       "widgets_values": [
-        "h3_ref2va",
+        "h3_context",
         0,
         false,
         "output"
       ],
       "widgets_values_named": {
-        "latent_path": "h3_ref2va",
+        "latent_path": "h3_context",
         "clip_index": 0,
         "stock_format": false,
         "folder": "output"
@@ -1847,11 +1847,11 @@
         }
       },
       "widgets_values": [
-        "h3_ref2va/clip",
+        "h3_context/clip",
         1
       ],
       "widgets_values_named": {
-        "filename_prefix": "h3_ref2va/clip",
+        "filename_prefix": "h3_context/clip",
         "clip_index": 1
       },
       "color": "#c2407a",
@@ -2243,13 +2243,13 @@
         1,
         "follow motion context",
         true,
-        "h3_ref2va/clip"
+        "h3_context/clip"
       ],
       "widgets_values_named": {
         "shot_number": 1,
         "shot_counter": "follow motion context",
         "use_classic_counter": true,
-        "latent_prefix": "h3_ref2va/clip"
+        "latent_prefix": "h3_context/clip"
       },
       "color": "#c2407a",
       "bgcolor": "#6e2347"
@@ -2438,7 +2438,7 @@
         true,
         "keystone front",
         1,
-        "h3_ref2va"
+        "h3_context"
       ]
     },
     {
@@ -2529,7 +2529,7 @@
       },
       "widgets_values": [
         true,
-        1.0,
+        0.8,
         "linear",
         true
       ],
@@ -2698,7 +2698,7 @@
         39,
         17,
         1,
-        10,
+        0,
         24.0
       ],
       "color": "#c2407a",
