@@ -53,9 +53,10 @@ class GeiruH3ContextTrimExperimental:
                     "default": 1, "min": -9999, "max": 99999,
                     "tooltip": "Number of the first clip. Its front is kept. Needs shot_number."}),
                 "last_shot": ("INT", {
-                    "default": 10, "min": -9999, "max": 99999,
-                    "tooltip": "Number of the last clip. Its end is kept. 0 = no last clip: the end is cut "
-                               "off every clip. Needs shot_number."}),
+                    "default": 0, "min": -9999, "max": 99999,
+                    "tooltip": "0 = the drop_last frames (17) are trimmed off the end of every clip. "
+                               "Set it to the number of your last clip to keep that clip's end. "
+                               "Needs shot_number."}),
                 "fps": ("FLOAT", {
                     "default": 24.0, "min": 1.0, "max": 240.0, "step": 0.001,
                     "tooltip": "Frame rate, to turn frames into sound duration. Match Create Video."}),
