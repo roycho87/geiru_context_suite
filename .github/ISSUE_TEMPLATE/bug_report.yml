@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        fill in everything below. issues without the settings, workflow and an example of the output will be closed.
+        fill in everything below. Issues without all necessary information could be closed.
   - type: input
     attributes:
       label: which node(s)
