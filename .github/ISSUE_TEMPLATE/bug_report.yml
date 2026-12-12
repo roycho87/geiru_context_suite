@@ -1,0 +1,50 @@
+name: Problem report
+description: Something isn't working
+body:
+  - type: markdown
+    attributes:
+      value: |
+        fill in everything below. issues without the settings, workflow and an example of the output will be closed.
+  - type: input
+    attributes:
+      label: which node(s)
+      placeholder: Geiru Motion Context Adapter
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: what happened
+      description: what you expected, and what you got instead
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: workflow
+      description: drag your workflow .json file in here
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: settings
+      description: a screenshot of the node, plus model, steps, loras, resolution and frame count
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: example of the problem
+      description: a frame, short clip or screenshot of the output. blur or crop it if you need to
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: anything else
+    validations:
+      required: false
+  - type: checkboxes
+    attributes:
+      label: before you submit
+      options:
+        - label: i'm on the latest version
+          required: true
+        - label: I understand that issues without necessary information could be closed without a response
+          required: true
