@@ -8,7 +8,7 @@ body:
   - type: input
     attributes:
       label: which node(s)
-      placeholder: Geiru Motion Context Adapter
+      placeholder: Geiru Motion Context Adapter, Geiru Hybrid Windows, Geiru Keystone Attention, etc.
     validations:
       required: true
   - type: textarea
