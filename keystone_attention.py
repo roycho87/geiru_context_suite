@@ -30,6 +30,7 @@ import logging
 import math
 import re
 import types
+import weakref
 
 import torch
 import torch.nn.functional as F
@@ -321,6 +322,7 @@ class GeiruKeystoneAttention:
         b = float(balance)
         stats = {"logged": False}
         m = model.clone()
+        m_ref = weakref.ref(m)
 
         # ComfyUI's Model Sparse Attention swaps a block's whole attention for its sparse one, which would skip this
         # node. On model calls where the balance applies, this node's blocks run with their normal attention instead;
@@ -399,7 +401,12 @@ class GeiruKeystoneAttention:
                                          "those blocks); every other block stays streamed", WHO, _ranges(chosen))
                         # run the block itself (not ComfyUI's original_block, which also passes attention=,
                         # a keyword some block patches, e.g. Kijai's Low VRAM block, don't take)
-                        blk = m.get_model_object("diffusion_model").blocks[_i]
+                        # look the model up through a weak reference: holding `m` here made a loop
+                        # (m -> its wrapper -> this code -> m) that ComfyUI reports as a memory leak
+                        mm = m_ref()
+                        if mm is None:
+                            return _fn(args, extra)
+                        blk = mm.get_model_object("diffusion_model").blocks[_i]
                         return {"img": blk(args["img"], args["t_emb"], args["mod_segments"], args["rope_freqs"],
                                            transformer_options=topts)}
 

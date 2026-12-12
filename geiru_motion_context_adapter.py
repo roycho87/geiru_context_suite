@@ -35,9 +35,9 @@ On a refine pass the clip's real latent 0 is back in place, so this node's model
 again for that pass (and the capstone, when it is on, is in from the pass's first step). The real frames are put
 back afterwards, the same as on the main pass.
 
-Settings that turn a part off: keystone_attention 1, context_noise 0, capstone "off".
+geiru_protection off turns everything off. Settings that turn a part off: keystone_attention 1, context_noise 0,
+capstone "off". The keystone is always in.
 """
-import importlib
 
 import torch
 
@@ -45,11 +45,12 @@ WHO = "Geiru Motion Context Adapter"
 NOTE_KEY = "h3mc"                  # Motion Context's note on the latent
 OLD_NOTE_KEY = "geiru_mc"          # its name in the first test build of 0.9; read as a fallback only
 GUARD_KEY = "upscale_guard"        # this node's record inside that note, for H3 Chain Upscale
-MODES = ["off", "Motion Context", "MC and Upscale", "Upscale Only"]
+MODES = ["off", "Motion Context", "MC and Upscale", "Upscale Only"]   # "off" = the Geiru Protection switch is off
+SHOWN_MODES = MODES[1:]            # what the node lists
 LOW_RES = ("Motion Context", "MC and Upscale")        # the modes that protect the low-res chain
 UPSCALE = ("MC and Upscale", "Upscale Only")          # the modes that protect H3 Chain Upscale
 # the settings in the order the node lists them (a saved workflow keeps their values in this order)
-SETTINGS = ["degradation_protection", "source_clip", "keystone", "keystone_attention", "block_mode", "blocks",
+SETTINGS = ["geiru_protection", "degradation_protection", "source_clip", "keystone_attention", "block_mode", "blocks",
             "head_chunks", "context_noise", "context_noise_fade", "capstone"]
 LIGHTING_BLOCKS = "31-33, 36-44, 47"
 BLOCK_MODES = ["lighting blocks", "custom blocks"]
@@ -63,7 +64,17 @@ MC_LOAD = "MiniMaxH3MotionContextLoadLatent"
 
 def _suite(name):
     """A module of this suite, e.g. 'clown_keyframe' (Keystone), 'clown_context_noise', 'keystone_attention'."""
-    return importlib.import_module("." + name, __package__)
+    if name == "nodes":
+        from . import nodes as mod
+    elif name == "clown_keyframe":
+        from . import clown_keyframe as mod
+    elif name == "clown_context_noise":
+        from . import clown_context_noise as mod
+    elif name == "keystone_attention":
+        from . import keystone_attention as mod
+    else:
+        raise RuntimeError(f"{WHO}: no suite module named {name!r}")
+    return mod
 
 
 def _stop(text):
@@ -96,14 +107,14 @@ def _capstone_index(n_latents):
     return 5 * ((int(n_latents) - 1) // 5)
 
 
-def _settings(degradation_protection, source_clip, keystone, keystone_attention, block_mode, blocks, head_chunks,
-              context_noise, context_noise_fade, capstone):
-    mode = degradation_protection
+def _settings(geiru_protection, degradation_protection, source_clip, keystone_attention, block_mode, blocks,
+              head_chunks, context_noise, context_noise_fade, capstone):
+    mode = degradation_protection if geiru_protection else "off"
     if isinstance(mode, bool):                     # an on/off switch from an early build
         mode = "MC and Upscale" if mode else "off"
     if mode not in MODES:
         _stop(f"degradation_protection is {mode!r}; it has to be one of: {', '.join(MODES)}.")
-    return {"mode": mode, "source_clip": int(source_clip), "keystone": bool(keystone),
+    return {"mode": mode, "source_clip": int(source_clip), "keystone": True,
             "balance": max(1.0, float(keystone_attention)), "block_mode": block_mode, "blocks": blocks,
             "head_chunks": int(head_chunks), "noise": float(context_noise), "fade": context_noise_fade,
             "capstone": _capstone_step(capstone)}
@@ -370,9 +381,12 @@ class GeiruMotionContextAdapter:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "degradation_protection": (MODES, {"default": "MC and Upscale",
+                "geiru_protection": ("BOOLEAN", {"default": True,
+                    "label_on": "on", "label_off": "off",
+                    "tooltip": "Off: nothing is protected. The model and latent pass through, and H3 Chain "
+                               "Upscale leaves the clip unprotected too."}),
+                "degradation_protection": (SHOWN_MODES, {"default": "MC and Upscale",
                     "tooltip": "What gets protected.\n"
-                               "off: nothing.\n"
                                "Motion Context: the low-res chain (wire the model and Motion Context's latent "
                                "through this node).\n"
                                "MC and Upscale: the low-res chain and H3 Chain Upscale.\n"
@@ -384,9 +398,6 @@ class GeiruMotionContextAdapter:
                     "tooltip": "The clip the keystone and capstone come from (clip 1 by default). Switch to a newer "
                                "clip when the scene changes. Clips up to and including it pass through. Loaded from "
                                "the chain's own folder; nothing to wire."}),
-                "keystone": ("BOOLEAN", {"default": True,
-                    "tooltip": "The source clip's first latent (frame 0) is shown in this clip's latent 0 while "
-                               "sampling. The chain's real latent 0 is put back afterwards."}),
                 "keystone_attention": ("FLOAT", {"default": 10.0, "min": 1.0, "max": 100000.0, "step": 0.01,
                                                  "round": 0.01,
                     "tooltip": "How much harder the keystone pulls than the carried frames, shared out between "
@@ -402,7 +413,10 @@ class GeiruMotionContextAdapter:
                 "context_noise": ("FLOAT", {"default": 0.8, "min": 0.0, "max": 1.0, "step": 0.05,
                     "tooltip": "How much of the current noise the first held latent gets, fading to none at the "
                                "join. 0 = off. ethanfel's (Lumifel's) context noise."}),
-                "context_noise_fade": (FADES, {"default": "linear"}),
+                "context_noise_fade": (FADES, {"default": "linear",
+                    "tooltip": "How the context noise fades from the first held latent to none at the join. "
+                               "linear = an even fade. ease = drops off faster, so the frames nearer the join "
+                               "get less noise."}),
                 "capstone": (CAPSTONE, {"default": "off",
                     "tooltip": "off, or the step the capstone (the source clip's last single-frame latent) comes "
                                "in at the back of the clip: 0 = from the start, 4 = after 4 steps (the usual "
@@ -474,19 +488,21 @@ class GeiruMotionContextAdapter:
                   "node, and run again.")
         return cls.h3mc_upscale_guard(values)
 
-    def adapt(self, degradation_protection="MC and Upscale", source_clip=1, keystone=True, keystone_attention=10.0,
-              block_mode="lighting blocks", blocks=LIGHTING_BLOCKS, head_chunks=0, context_noise=0.8,
+    def adapt(self, geiru_protection=True, degradation_protection="MC and Upscale", source_clip=1,
+              keystone_attention=10.0, block_mode="lighting blocks", blocks=LIGHTING_BLOCKS, head_chunks=0, context_noise=0.8,
               context_noise_fade="linear", capstone="off", model=None, latent=None, graph=None, unique_id=None):
-        s = _settings(degradation_protection, source_clip, keystone, keystone_attention, block_mode, blocks,
+        s = _settings(geiru_protection, degradation_protection, source_clip, keystone_attention, block_mode, blocks,
                       head_chunks, context_noise, context_noise_fade, capstone)
         # this node's settings by name, as they go into the clip's record for H3 Chain Upscale
-        raw = {"degradation_protection": s["mode"], "source_clip": int(source_clip), "keystone": bool(keystone),
+        raw = {"geiru_protection": bool(geiru_protection), "degradation_protection": s["mode"],
+               "source_clip": int(source_clip),
                "keystone_attention": float(keystone_attention), "block_mode": str(block_mode), "blocks": str(blocks),
                "head_chunks": int(head_chunks), "context_noise": float(context_noise),
                "context_noise_fade": str(context_noise_fade), "capstone": str(capstone)}
         if s["mode"] not in LOW_RES:
             if latent is not None or model is not None:
-                print(f"[{WHO}] degradation protection is on \"{s['mode']}\" - the model and latent pass through")
+                print(f"[{WHO}] " + ("Geiru Protection is off" if s["mode"] == "off" else
+                                     f"degradation protection is on \"{s['mode']}\"") + " - the model and latent pass through")
             return (model, _with_record(latent, raw))
         if latent is None:
             _stop(f"degradation protection is on \"{s['mode']}\", but the chain is not wired through this node. "

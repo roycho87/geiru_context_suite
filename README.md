@@ -122,19 +122,18 @@ Motion Context has to be on **masked** hold. The adapter stops with an error tha
 
 **Refine pass:** the wire decides. Send the adapter's `model` to the refine too and the refine is protected. Send it the model from before the adapter and the refine runs plain. The held frames come back exactly as they were either way.
 
-**Chain Upscale:** to get upscale protection, the adapter needs to be in the upscale workflow (wired or not), set to **MC and Upscale** or **Upscale Only**.
+**Chain Upscale:** to get upscale protection, the adapter needs to be in the upscale workflow (wired or not), with `geiru_protection` on and set to **MC and Upscale** or **Upscale Only**.
 
 | `degradation_protection` | Low-res chain | Upscale |
 |---|---|---|
-| off | not protected | not protected |
 | Motion Context | protected | not protected |
 | MC and Upscale (default) | protected | protected |
 | Upscale Only | not protected | protected |
 
 | Setting | Meaning |
 |---|---|
+| `geiru_protection` | On by default. Off = nothing is protected: the model and latent pass through, and Chain Upscale leaves the clip unprotected. |
 | `source_clip` | The clip the keystone comes from. 1 by default; set it to the first clip of a new scene. |
-| `keystone` | The source clip's first frame in latent 0 while sampling. On by default. |
 | `keystone_attention` | How much harder the keystone pulls. 10 (default); 1 = off. |
 | `block_mode` / `blocks` | `lighting blocks`, or `custom blocks` with your own list. |
 | `head_chunks` | Memory use for keystone attention. 0 = auto. Same result either way. |
@@ -142,6 +141,8 @@ Motion Context has to be on **masked** hold. The adapter stops with an error tha
 | `capstone` | off (default), or the step the source clip's last frame comes in at the back. |
 
 The first clip, and every clip up to `source_clip`, passes through untouched.
+
+Workflows saved with an older adapter need the node added again: the settings changed.
 
 ## Geiru Hybrid Windows
 

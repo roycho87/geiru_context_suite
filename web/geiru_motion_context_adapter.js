@@ -1,23 +1,19 @@
 // Geiru Motion Context Adapter:
 // - pink title, black body (like Geiru Save / Load Latent).
-// - settings that do nothing are greyed out (all of them when degradation_protection is off).
+// - settings that do nothing are greyed out (all of them when geiru_protection is off).
 // It only touches its own node. It never changes H3 Motion Context's settings: on pinned hold the node stops the
 // run with an error that says to set hold to masked.
 import { app } from "../../scripts/app.js";
 
 const ADAPTER = "GeiruMotionContextAdapter";
 const LIGHTING = "31-33, 36-44, 47";
-const ALL = ["source_clip", "keystone", "keystone_attention", "block_mode", "blocks", "head_chunks", "context_noise",
+const ALL = ["degradation_protection", "source_clip", "keystone_attention", "block_mode", "blocks", "head_chunks", "context_noise",
              "context_noise_fade", "capstone"];
-const modeOf = (node) => {
-    const v = node.widgets?.find((w) => w.name === "degradation_protection")?.value;
-    return v === true ? "MC and Upscale" : (v === false || v == null ? "off" : v);
-};
 
 const get = (node, name) => node.widgets?.find((w) => w.name === name);
 
 function syncAdapter(node) {
-    const on = modeOf(node) !== "off";
+    const on = get(node, "geiru_protection")?.value !== false;
     const dis = (n, d) => { const w = get(node, n); if (w) w.disabled = d; };
     for (const n of ALL) dis(n, !on);
     const ka = on && Number(get(node, "keystone_attention")?.value) !== 1;
@@ -44,7 +40,7 @@ app.registerExtension({
         if (nodeData.name !== ADAPTER) return;
 
         const hook = (node) => {
-            for (const name of ["degradation_protection", "block_mode", "keystone_attention", "context_noise"]) {
+            for (const name of ["geiru_protection", "block_mode", "keystone_attention", "context_noise"]) {
                 const w = get(node, name);
                 if (!w || w.__geiruHooked) continue;
                 const prevCb = w.callback;
