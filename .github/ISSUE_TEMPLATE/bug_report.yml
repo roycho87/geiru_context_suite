@@ -19,14 +19,8 @@ body:
       required: true
   - type: textarea
     attributes:
-      label: workflow
-      description: drag your workflow .json file in here
-    validations:
-      required: true
-  - type: textarea
-    attributes:
-      label: settings
-      description: a screenshot of the node, plus model, steps, loras, resolution and frame count
+      label: settings and/or workflow
+      description: drag your workflow .json file in here, or a screenshot of the node plus model, steps, loras, resolution and frame count
     validations:
       required: true
   - type: textarea
@@ -44,7 +38,7 @@ body:
     attributes:
       label: before you submit
       options:
-        - label: i'm on the latest version
+        - label: i'm on the latest version (if you're not, update and see if that clears the issue before making an issue)
           required: true
         - label: I understand that issues without necessary information could be closed without a response
           required: true
