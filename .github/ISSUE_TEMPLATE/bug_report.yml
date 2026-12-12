@@ -34,7 +34,7 @@ body:
       label: example of the problem
       description: a frame, short clip or screenshot of the output. blur or crop it if you need to
     validations:
-      required: true
+      required: false
   - type: textarea
     attributes:
       label: anything else
