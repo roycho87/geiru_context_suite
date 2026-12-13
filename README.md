@@ -9,7 +9,7 @@ ComfyUI nodes for long MiniMax H3 videos without the quality slowly falling apar
 This suite builds on other people's work. All credit to them:
 
 - **seitanism**: [ComfyUI-H3-Motion-Context-MultiRef](https://github.com/seitanism/ComfyUI-H3-Motion-Context-MultiRef). Holding the previous shot's real latents, masked, at the start of the next one is his method; Geiru Context is built on it.
-- **NikoDemon80**: [ComfyUI-H3-Motion-Context](https://github.com/NikoDemon80/ComfyUI-H3-Motion-Context), the Chain node (copied in as [Geiru Chain](#geiru-chain)), the Save Latent and Load Latent nodes (copied in as [Geiru Save Latent and Geiru Load Latent](#geiru-save-latent-and-geiru-load-latent)), the sound trimming in [Geiru Context Trim](#geiru-context-trim) (all GPL-3.0), months of drift measurements, the idea behind Window Director, and the hooks in H3 Motion Context 0.9 that the Motion Context Adapter uses.
+- **NikoDemon80**: [ComfyUI-H3-Motion-Context](https://github.com/NikoDemon80/ComfyUI-H3-Motion-Context), the Chain node (copied in as [Geiru Chain](#geiru-chain)), the Save Latent and Load Latent nodes (copied in as [Geiru Save Latent and Geiru Load Latent](#geiru-save-latent-and-geiru-load-latent)), the sound trimming in [Geiru Context Trim](#geiru-context-trim) (all GPL-3.0), months of drift measurements, the idea behind Window Director, and the hooks in H3 Motion Context 0.9 that the Motion Context Adapter uses, and the Video Oasis Viewer that Geiru Clip Combiner's clip bar follows.
 - **ethanfel (Lumifel)**: the context noise idea behind Geiru Context Noise ([ComfyUI-MiniMaxH3-Context-Loop](https://github.com/ethanfel/ComfyUI-MiniMaxH3-Context-Loop)), and [ComfyUI-H3-Prompt-IDE](https://github.com/ethanfel/ComfyUI-H3-Prompt-IDE).
 - **drozbay**: native H3 latent-mask support and the masked-extension method everything here relies on ([MaskVidExperiments](https://github.com/drozbay/MaskVidExperiments)).
 - **kijai**: ComfyUI's MiniMax H3 support and the H3 context windows ([PR #17425](https://github.com/Comfy-Org/ComfyUI/pull/17425)) that Hybrid Windows is built on, and the memory fix idea from [PR #17993](https://github.com/Comfy-Org/ComfyUI/pull/17993).
@@ -17,6 +17,7 @@ This suite builds on other people's work. All credit to them:
 - **ckinpdx**: Carry Attention in [ComfyUI-MMH3Tools](https://github.com/ckinpdx/ComfyUI-MMH3Tools), which led to Geiru Keystone Attention.
 - **TrentHunter82**: [TrentNodes](https://github.com/TrentHunter82/TrentNodes). Its degrade node showed how much a clean frame 0 matters (the idea behind Keystone).
 - **justinthevoid**: Window Director's **Replace selected** ([PR #6](https://github.com/roycho87/geiru_context_suite/pull/6)).
+- **Nekodificador**: [ComfyUI-NKD-Preview-Tools](https://github.com/Nekodificador/ComfyUI-NKD-Preview-Tools) (GPL-3.0). Geiru Clip Combiner's two-lane timeline follows his NKD Timeline and Video Viewer.
 - **speedyrulz**: spying on his [fork](https://github.com/speedyrulz/geiru_context_suite) pointed out a bunch of mistakes I made with the default settings, and a good number of the fixes and improvements here came from it.
 - Everyone on the Banodoco Discord and r/StableDiffusion who tested, argued and shared results.
 
@@ -46,6 +47,7 @@ Most important first. Everything is under the **Geiru Context Suite** category.
 | **Geiru Save Latent** | Saves a clip's latent (video + audio) so the next clip can continue from it. A copy of nikodemon's Motion Context Save Latent. |
 | **Geiru Load Latent** | Loads the previous clip's latent. A copy of nikodemon's Motion Context Load Latent. |
 | **Geiru Context Trim** | Cuts the overlap off each decoded clip (picture and sound) so the clips join back to back. |
+| **Geiru Clip Combiner** | Joins your finished shot videos back into one video, with the overlaps cut out and the sound blended at every seam. |
 
 ## Degradation protection (one switch)
 
@@ -253,6 +255,30 @@ Copies of the Save Latent and Load Latent nodes from **NikoDemon80**'s [ComfyUI-
 ## Geiru Context Trim
 
 Goes between the decode and the video save. With `overlap_frames` 39 and `drop_last` 17 (the same as Geiru Context), it cuts the held 22 frames off the front of every clip but the first, and 17 off the end of every clip but the last, so the saved clips join back to back. Sound is cut to match. Connect the Shot Counter's `shot_number` and set `first_shot` / `last_shot` so the first and last clips keep their ends. `last_shot` is 0 by default: the `drop_last` frames (17) are trimmed off the end of every clip. Set it to the number of your last clip to keep that clip's end. The sound trimming follows the Trim node in nikodemon's Motion Context.
+
+## Geiru Clip Combiner
+
+Joins your finished shot videos back into one video. It's a panel with buttons, no inputs or outputs.
+
+1. Pick a folder inside your output folder (the list is searchable) and press **Load folder**, or **Load clips** to pick single clips from thumbnails (hover to play them with sound). You can also drop clips onto the clip bar.
+2. Put the clips in order on the clip bar, or switch some off.
+3. Watch the preview (▶ / ■, frame step, 1× to 3× speed, loop). The two-lane timeline shows the overlaps and joins, and you can drag the join lines.
+4. Drag the yellow brackets to save only part of it.
+5. Press **Combine**. The video is saved as `combined_00001.mp4` and so on.
+
+Only clips with both picture and sound are listed. Each clip's real length is read from the file, so clips don't need to be the same length.
+
+| Mode | What it does |
+|---|---|
+| Overlap | The next clip starts at its join frame. The clip before it loses (overlap − join) frames off its end. |
+| Trim only odds | Odd clips lose the overlap at both ends, even clips stay whole. Going into an odd clip, the sound blend finishes 50 ms before the cut. |
+| End to end | Nothing is cut. |
+
+The sound is blended for 40 ms at every seam and stays the same length as the picture. **Advanced** has the codec (h264 / h265), CRF, preset and pixel format.
+
+It only reads from and saves to ComfyUI's output folder. Clips you drop on the bar are copied into `output/clip_combiner_uploads/`.
+
+Needs ffmpeg (on your system, or from the `imageio-ffmpeg` package).
 
 ## Example workflows
 

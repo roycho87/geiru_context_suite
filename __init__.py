@@ -35,5 +35,13 @@ try:
 except Exception as _e:
     print(f"[Geiru Context Suite] Geiru Motion Context Adapter not loaded: {_e}")
 
+# Geiru Clip Combiner: joins finished shot videos back into one video (ffmpeg). Loaded on its own.
+try:
+    from .geiru_clip_combiner import NODE_CLASS_MAPPINGS as _GCC_NODES, NODE_DISPLAY_NAME_MAPPINGS as _GCC_NAMES
+    NODE_CLASS_MAPPINGS = {**NODE_CLASS_MAPPINGS, **_GCC_NODES}
+    NODE_DISPLAY_NAME_MAPPINGS = {**NODE_DISPLAY_NAME_MAPPINGS, **_GCC_NAMES}
+except Exception as _e:
+    print(f"[Geiru Context Suite] Geiru Clip Combiner not loaded: {_e}")
+
 WEB_DIRECTORY = "./web"
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]
