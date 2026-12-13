@@ -74,7 +74,7 @@ Copies the previous shot's real latents into the start of this shot and masks th
 
 **Recommended:** `head_frames` 39, `drop_last` 17.
 
-**Clip length:** use multiples of 3: **141**, **192**, **243**, **294** or **345** frames. Other lengths put the held audio off H3's audio grid and the sound builds up down the chain.
+**Clip length (a suggestion, not a requirement):** the nodes work at any length. **141**, **192**, **243**, **294** and **345** frames are suggested because they keep the held audio lined up with H3's audio grid. With other lengths the sound can slowly build up over a long chain. This is a general tip for any H3 chain, not something specific to these nodes.
 
 **Joining:** with 39 / `drop_last` 17, the new shot's frames 0-21 are exact copies of the previous shot's 153-174. Either cut the last 39 frames off every clip except the last, or cut the last 17 off each clip and the first 22 off the next. [Seamless Video Combiner](https://github.com/roycho87/workflows/blob/main/workflows/seamless_video_combiner/clussy_origin_story.json) does it for you, sound included.
 
