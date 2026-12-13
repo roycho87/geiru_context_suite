@@ -260,6 +260,10 @@ Goes between the decode and the video save. With `overlap_frames` 39 and `drop_l
 
 Joins your finished shot videos back into one video. It's a panel with buttons, no inputs or outputs.
 
+It's based on my [Seamless Video Combiner](https://github.com/roycho87/workflows/tree/main/workflows/seamless_video_combiner) workflow and uses the same join math.
+
+If you're going to join your clips with this node or the Seamless Video Combiner, it's better not to use Geiru Context Trim: they need the overlap frames to make the joins, and Trim cuts them off.
+
 1. Pick a folder inside your output folder (the list is searchable) and press **Load folder**, or **Load clips** to pick single clips from thumbnails (hover to play them with sound). You can also drop clips onto the clip bar.
 2. Put the clips in order on the clip bar, or switch some off.
 3. Watch the preview (▶ / ■, frame step, 1× to 3× speed, loop). The two-lane timeline shows the overlaps and joins, and you can drag the join lines.
