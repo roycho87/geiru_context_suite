@@ -167,7 +167,36 @@ function wireSegments(node) {
   coerceSegments(node);
 }
 
+// segments can be typed in the box or wired in from a number node (easy int, Int, Primitive...).
+// When it's wired, the box keeps its own value, so read the number from the node it's wired to.
+// Returns null when it's wired to something whose number can't be read before the run.
+function wiredSegments(ctrl) {
+  const slot = ctrl?.inputs?.find((i) => i.name === "segments");
+  if (!slot || slot.link == null) return undefined;
+  const graph = ctrl.graph;
+  let linkId = slot.link;
+  for (let hop = 0; hop < 16 && linkId != null; hop++) {
+    const link = graph?.links?.get?.(linkId) ?? graph?.links?.[linkId];
+    const src = link && graph.getNodeById(link.origin_id);
+    if (!src) return null;
+    if (src.type === "Reroute") {
+      linkId = src.inputs?.[0]?.link;
+      continue;
+    }
+    // number nodes keep their number in a "value" box (easy int, Int); the old Primitive node has one box.
+    // Anything else (a math node, say) only has its number during the run, so it can't be read here.
+    const ws = src.widgets || [];
+    const w = src.type === "PrimitiveNode" ? ws[0] : ws.find((x) => x.name === "value");
+    if (!w) return null;
+    const n = parseInt(w.value, 10);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }
+  return null;
+}
+
 function readSegments(ctrl) {
+  const wired = wiredSegments(ctrl);
+  if (wired !== undefined) return wired;
   return coerceSegments(ctrl);
 }
 
@@ -381,8 +410,13 @@ app.registerExtension({
           paint(this);
           return;
         }
+        const segs = readSegments(this);
+        if (segs === null) {
+          if (this._clownChain?.meta) this._clownChain.meta.textContent = "segments is wired to something I can't read. Wire a number node (easy int, Int) or type it in the box.";
+          return;
+        }
         this._clownChain.chaining = true;
-        this._clownChain.remaining = readSegments(this);
+        this._clownChain.remaining = segs;
         paint(this);
         const started = await startChain(this);
         if (started !== true) stopChain(this);
