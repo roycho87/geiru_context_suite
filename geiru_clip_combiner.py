@@ -84,18 +84,29 @@ def probe(path):
     return info
 
 
+MAX_FOLDERS = 5000
+
+
 def list_folders():
-    root, out = out_root(), []
+    """Every folder inside output that holds videos, newest first (by its newest video), so a folder you just
+    rendered into is at the top. Up to MAX_FOLDERS of them; the list in the panel can be searched."""
+    root, found = out_root(), []
     for d, dirs, files in os.walk(root):
         depth = 0 if d == root else rel_of(d).count("/") + 1
         if depth >= 5:
             dirs[:] = []
         dirs[:] = sorted(x for x in dirs if not x.startswith("."))
-        if any(f.lower().endswith(VIDEO_EXT) for f in files):
-            out.append("" if d == root else rel_of(d))
-        if len(out) >= 500:
-            break
-    return out
+        newest = 0.0
+        for f in files:
+            if f.lower().endswith(VIDEO_EXT):
+                try:
+                    newest = max(newest, os.path.getmtime(os.path.join(d, f)))
+                except OSError:
+                    pass
+        if newest:
+            found.append((newest, "" if d == root else rel_of(d)))
+    found.sort(key=lambda x: -x[0])
+    return [f for _, f in found[:MAX_FOLDERS]]
 
 
 def list_clips(folder):

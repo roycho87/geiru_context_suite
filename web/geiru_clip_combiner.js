@@ -132,7 +132,7 @@ function creditLine(cls, items) {                 // "Credits: name (what) · na
 }
 // a folder list you can search: type words from the folder's name (in any order) and the list shrinks to the matches.
 // It sits on top of a hidden <select>, so the rest of the panel reads and sets folders the same way as before.
-function searchSelect(sel, tip) {
+function searchSelect(sel, tip, onOpen) {   // onOpen: looks for new folders each time the list opens
   const dd = el("div", "gcc-dd"), b = el("button", "gcc-dd-b"), pop = el("div", "gcc-dd-pop"), q = el("input"), list = el("div", "gcc-dd-list");
   q.type = "text"; q.placeholder = "Search folders…"; b.title = tip || ""; pop.append(q, list); dd.append(b, pop);
   sel.style.display = "none"; sel.after(dd); dd.prepend(sel);
@@ -146,7 +146,10 @@ function searchSelect(sel, tip) {
     opts.forEach((o, i) => { const r = el("div", "gcc-dd-i" + (o.value === sel.value ? " on" : "") + (i === 0 ? " k" : ""), o.textContent); r.title = o.textContent; r.dataset.v = o.value;
       r.onmousedown = (e) => e.preventDefault(); r.onclick = () => choose(o.value); list.append(r); });
   };
-  const open = () => { pop.style.display = "flex"; q.value = ""; fill(); q.focus(); list.querySelector(".on")?.scrollIntoView({ block: "nearest" }); };
+  const open = () => {
+    pop.style.display = "flex"; q.value = ""; fill(); q.focus(); list.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+    if (onOpen) { q.placeholder = "Search folders… (looking for new ones)"; Promise.resolve(onOpen()).finally(() => { q.placeholder = "Search folders…"; if (pop.style.display === "flex") fill(); }); }
+  };
   const close = () => { pop.style.display = "none"; };
   const choose = (v) => { close(); if (sel.value !== v) { sel.value = v; label(); sel.onchange?.(); } };
   b.onclick = (e) => { e.preventDefault(); pop.style.display === "flex" ? close() : open(); };
@@ -177,8 +180,8 @@ function build(node) {
   const count = el("span", "gcc-dim", "");
   const bFolder = el("button", "gcc-b", "Load folder"); bFolder.title = "Put every clip in this folder that has picture and sound on the clip bar (replaces the bar).";
   const bClips = el("button", "gcc-b", "Load clips"); bClips.title = "Pick single clips from a folder (click the thumbnails, hover to play them) to add to the end of the clip bar.";
-  const bRef = el("button", "gcc-b", "↻"); bRef.title = "Look for new folders";
-  top.append(selFolder, bRef, count, bFolder, bClips); searchSelect(selFolder, "Folders inside ComfyUI's output folder that hold videos. Click, then type to search.");
+  const bClear = el("button", "gcc-b", "Clear"); bClear.title = "Take every clip off the clip bar and reset the in and out points. Nothing is deleted from disk.";
+  top.append(selFolder, count, bFolder, bClips, bClear); searchSelect(selFolder, "Folders inside ComfyUI's output folder that hold videos, newest first. Click, then type to search. It looks for new folders each time you open it.", () => g.refreshFolders());
 
   // viewer (+ the clip picker that covers it)
   const view = el("div", "gcc-view");
@@ -186,7 +189,9 @@ function build(node) {
   const empty = el("div", "empty", "Pick a folder and press Load folder, or drop clips on the bar below.");
   const pick = el("div", "gcc-pick"); pick.style.display = "none";
   const pTop = el("div", "gcc-row"); const pSel = el("select"); pSel.style.flex = "1";
-  const pAdd = el("button", "gcc-b pk", "Add picked"), pCancel = el("button", "gcc-b", "Cancel"); pTop.append(pSel, pAdd, pCancel); searchSelect(pSel, "Pick the folder to tick clips from. Click, then type to search.");
+  const pAdd = el("button", "gcc-b pk", "Add picked"), pCancel = el("button", "gcc-b", "Cancel");
+  const pNone = el("button", "gcc-b", "Unpick all"); pNone.title = "Unpick every clip you picked here.";
+  pTop.append(pSel, pAdd, pNone, pCancel); searchSelect(pSel, "Pick the folder to pick clips from. Click, then type to search. It looks for new folders each time you open it.", () => g.refreshFolders());
   const pList = el("div", "list"); pick.append(pTop, pList);
   view.append(vid, empty);
 
@@ -252,16 +257,29 @@ function build(node) {
 
   // ---- folders and loading
   const fillFolders = (sel, keep) => { sel.innerHTML = ""; for (const f of g.folders) { const o = el("option", null, f || "(output)"); o.value = f; sel.append(o); } if (keep != null && g.folders.includes(keep)) sel.value = keep; sel._sync?.(); };
-  const refresh = async () => {
-    try { const r = await getJ(ROUTE + "/folders"); if (!r.ok) { say(r.error); return; } g.folders = r.folders;
-      fillFolders(selFolder, state(node).folder); fillFolders(pSel, pSel.value || state(node).folder); await countFolder(); }
+  const refresh = async (tell) => {
+    try { const r = await getJ(ROUTE + "/folders"); if (!r.ok) { say(r.error); return; }
+      const before = new Set(g.folders || []); g.folders = r.folders;
+      fillFolders(selFolder, state(node).folder); fillFolders(pSel, pSel.value || state(node).folder); await countFolder();
+      if (pick.style.display === "flex") fillPick();           // the clip picker is open: show that folder's clips again too
+      if (tell === true) { const fresh = r.folders.filter((f) => !before.has(f)).length;
+        say(`${r.folders.length} folder${r.folders.length === 1 ? "" : "s"} with videos` + (fresh ? `, ${fresh} new.` : ", nothing new.")); } }
     catch (e) { say("Couldn't list folders: " + e.message); }
   };
   g.refresh = refresh;
   const countFolder = async () => { if (!g.folders.length) { count.textContent = "no videos in output"; return; }
     try { const r = await getJ(ROUTE + "/list?folder=" + encodeURIComponent(selFolder.value)); count.textContent = r.ok ? `${r.clips.length} with sound` : ""; } catch { count.textContent = ""; } };
   selFolder.onchange = () => { setState(node, { folder: selFolder.value }); countFolder(); };
-  bRef.onclick = refresh;
+  // each time a folder list opens: look again for folders (one look at a time)
+  g.refreshFolders = () => g.lookFolders || (g.lookFolders = (async () => {
+    try { const r = await getJ(ROUTE + "/folders"); if (r.ok) { g.folders = r.folders; fillFolders(selFolder, state(node).folder); fillFolders(pSel, pSel.value || state(node).folder); } }
+    catch { } finally { g.lookFolders = null; }
+  })());
+  bClear.onclick = () => {
+    const n = state(node).clips.length; if (!n) { say("The clip bar is already empty."); return; }
+    stop(node); setState(node, { clips: [], in_frame: 0, out_frame: 0 }); g.cur = -1; g.pf = 0; g.vid._rel = null;
+    rebuildBar(node); show(node, g.cur); paint(node); say(`Cleared ${n} clip${n === 1 ? "" : "s"} from the clip bar. Nothing was deleted from disk.`);
+  };
   bFolder.onclick = async () => {
     if (!g.folders.length) { say("No folders with videos in ComfyUI's output folder yet."); return; }
     stop(node);
@@ -276,6 +294,7 @@ function build(node) {
   const pickCount = () => { pAdd.textContent = picked.length ? `Add ${picked.length} picked` : "Add picked";
     for (const t of pList.querySelectorAll(".gcc-th")) { const i = picked.indexOf(t._clip); t.classList.toggle("on", i >= 0); t.querySelector(".no").textContent = i >= 0 ? String(i + 1) : ""; } };
   pList.addEventListener("wheel", (e) => { if (pList.scrollHeight > pList.clientHeight) e.stopPropagation(); }, { passive: true });   // scroll the list, not the canvas
+  pNone.onclick = () => { picked = []; pickCount(); };
   const fillPick = async () => { pList.innerHTML = ""; pList.classList.add("thumbs"); picked = []; pickCount();
     try { const r = await getJ(ROUTE + "/list?folder=" + encodeURIComponent(pSel.value)); if (!r.ok) { pList.textContent = r.error; return; }
       if (!r.clips.length) pList.textContent = "No clips with sound in this folder.";

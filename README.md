@@ -264,8 +264,8 @@ It's based on my [Seamless Video Combiner](https://github.com/roycho87/workflows
 
 If you're going to join your clips with this node or the Seamless Video Combiner, it's better not to use Geiru Context Trim: they need the overlap frames to make the joins, and Trim cuts them off.
 
-1. Pick a folder inside your output folder (the list is searchable) and press **Load folder**, or **Load clips** to pick single clips from thumbnails (hover to play them with sound). You can also drop clips onto the clip bar.
-2. Put the clips in order on the clip bar, or switch some off.
+1. Pick a folder inside your output folder (the list is searchable, newest first, and looks for new folders each time you open it) and press **Load folder**, or **Load clips** to pick single clips from thumbnails (hover to play them with sound). You can also drop clips onto the clip bar.
+2. Put the clips in order on the clip bar, or switch some off. **Clear** empties the clip bar (nothing is deleted from disk).
 3. Watch the preview (▶ / ■, frame step, 1× to 3× speed, loop). The two-lane timeline shows the overlaps and joins, and you can drag the join lines.
 4. Drag the yellow brackets to save only part of it.
 5. Press **Combine**. The video is saved as `combined_00001.mp4` and so on.
