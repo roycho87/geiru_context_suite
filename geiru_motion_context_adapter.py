@@ -368,6 +368,18 @@ class GeiruMotionContextAdapter:
     FUNCTION = "adapt"
     # always runs, so a node set to protect the chain but not wired in stops the run instead of doing nothing
     OUTPUT_NODE = True
+    # How H3 Motion Context Nexus (NikoDemon80) shows and runs this node as a plugin (Nexus plugin spec, version 1).
+    # Nexus runs the node itself, so it is never placed in a Nexus workflow.
+    NEXUS_PLUGIN = {
+        "version": 1,
+        "name": "Geiru protection",
+        "icon": "M8 1.8l5 2v4c0 3.2-2.2 5.4-5 6.4-2.8-1-5-3.2-5-6.4v-4z",
+        "order": ["degradation_protection", "source_clip", "keystone_attention", "head_chunks", "block_mode",
+                  "blocks", "context_noise", "context_noise_fade", "capstone"],
+        "always_on": ["geiru_protection"],
+        "lock_when": {"blocks": {"block_mode": ["lighting blocks"]}},
+        "touches": ["attention", "noise", "latent", "upscale_head"],
+    }
     DESCRIPTION = ("Adds Geiru degradation protection (Keystone, Capstone, Context Noise, Keystone Attention) to an "
                    "H3 Motion Context chain. Wire Motion Context's latent output and the model through it, on the "
                    "way to the sampler. Motion Context has to be on masked hold; this node stops with an error if "
