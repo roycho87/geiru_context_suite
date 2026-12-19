@@ -104,6 +104,9 @@ def _has_flash(q):
 def _sage_lse(q, k, v, scale):
     """Sage attention that also returns each row's log-sum-exp (natural log, of the scaled scores)."""
     from sageattention import sageattn
+    # Sage reads q, k, v with 32-bit offsets: on long clips a strided view of the fused qkv buffer goes past 2^31
+    # and Sage reads garbage (NaN / attention shares over 100%). A contiguous copy keeps every offset in range.
+    q, k, v = q.contiguous(), k.contiguous(), v.contiguous()
     o, lse = sageattn(q, k, v, tensor_layout="HND", is_causal=False, sm_scale=scale, return_lse=True)
     return o, lse.float().reshape(q.shape[0], q.shape[1], -1)[..., :q.shape[2]]
 
@@ -111,6 +114,9 @@ def _sage_lse(q, k, v, scale):
 def _sage_plain(q, k, v):
     """Plain Sage attention, for cards where Sage can't return the log-sum-exp. q, k, v and the output: [B, H, T, D]."""
     from sageattention import sageattn
+    # Sage reads q, k, v with 32-bit offsets: on long clips a strided view of the fused qkv buffer goes past 2^31
+    # and Sage reads garbage (NaN / attention shares over 100%). A contiguous copy keeps every offset in range.
+    q, k, v = q.contiguous(), k.contiguous(), v.contiguous()
     return sageattn(q, k, v, tensor_layout="HND", is_causal=False)
 
 
