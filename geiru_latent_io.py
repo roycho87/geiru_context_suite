@@ -144,6 +144,26 @@ class GeiruSaveLatent:
                                "Re-rolling a clip overwrites its own file. "
                                "0 saves a new file every run, outside any chain."}),
             },
+            # Saved with the clip the way H3 Motion Context saves them. Shown on the node as "(optional with GCS)":
+            # with the Geiru nodes in the workflow they are picked up by themselves.
+            "optional": {
+                "prompt": ("STRING", {
+                    "forceInput": True,
+                    "tooltip": "Leave it unwired when you use Geiru Prompt: the prompt and the Media Loader's "
+                               "links are picked up by themselves. Wire it only when the prompt comes from "
+                               "another pack's node. A wire always wins."}),
+                "conditioning": ("CONDITIONING", {
+                    "tooltip": "Leave it unwired when you use Geiru Reference To Video: its conditioning is "
+                               "picked up by itself, so Chain Upscale refines this clip with exactly the same "
+                               "prompt and references. Wire it only when the conditioning comes from another "
+                               "pack's node. A wire always wins."}),
+                "pin_frames": ("INT", {
+                    "forceInput": True,
+                    "tooltip": "Not needed with Geiru nodes: Geiru Context's hold and drop settings are saved "
+                               "by themselves. Wire it from H3 Motion Context's trim_frames when you use his "
+                               "nodes, for his Chain Upscale."}),
+            },
+            "hidden": {"graph": "PROMPT", "unique_id": "UNIQUE_ID"},
         }
 
     RETURN_TYPES = ("STRING",)
@@ -151,11 +171,11 @@ class GeiruSaveLatent:
     FUNCTION = "save"
     OUTPUT_NODE = True
     CATEGORY = CATEGORY
-    DESCRIPTION = ("Saves this clip so the next one can continue from it. Copy of "
-                   "H3 Motion Context Save Latent by NikoDemon80.")
+    DESCRIPTION = ("Saves this clip so the next one can continue from it, with its prompt, conditioning, "
+                   "LoRAs and reference links. Copy of H3 Motion Context Save Latent by NikoDemon80.")
 
     def save(self, latent, filename_prefix, clip_index=0, pin_frames=None,
-             prompt=None, geiru_drop=None):
+             prompt=None, geiru_drop=None, conditioning=None, graph=None, unique_id=None):
         if _st_save is None:
             raise RuntimeError("Geiru Save Latent: safetensors is not available.")
         parts = _streams_from_latent(latent)
@@ -180,7 +200,19 @@ class GeiruSaveLatent:
             labels["prompt"] = str(prompt)
         if geiru_drop is not None:
             labels["geiru_drop"] = _drop_frames(geiru_drop)
-        _write_safetensors(path, {"video": video, "audio": audio}, labels)
+        tensors = {"video": video, "audio": audio}
+        notes = []
+        try:
+            # the prompt, conditioning, LoRAs and Geiru's notes; none of it can stop the latent from saving
+            from . import geiru_clip_notes
+            more, cond_tensors, notes = geiru_clip_notes.gather(graph, unique_id, prompt, conditioning)
+            labels.update(more)
+            tensors.update(cond_tensors)
+        except Exception as exc:
+            print("[Geiru Save Latent] clip notes not saved: %s" % exc)
+        _write_safetensors(path, tensors, labels)
+        if notes:
+            print("[Geiru Save Latent] with: %s" % ", ".join(notes))
         _LOG.info("Geiru Save Latent: saved AV latent to %s (video %s, audio %s)",
                   path, tuple(video.shape), tuple(audio.shape))
         print("[Geiru Save Latent] saved %s" % path)

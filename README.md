@@ -35,7 +35,7 @@ Most important first. Everything is under the **Geiru Context Suite** category.
 | **Geiru Anchoring** | Holds a source's frames (and audio) at the end of this shot. |
 | **Geiru Shot Counter** | The shot number. Can follow the Motion Context Chain node's count. |
 | **Geiru Chain** | nikodemon's Motion Context Chain node, renamed. |
-| **Geiru Save Latent** | Saves a clip's latent (video + audio) so the next clip can continue from it. A copy of nikodemon's Motion Context Save Latent. |
+| **Geiru Save Latent** | Saves a clip's latent (video + audio) so the next clip can continue from it, with its prompt, conditioning, LoRAs and reference links. A copy of nikodemon's Motion Context Save Latent. |
 | **Geiru Load Latent** | Loads the previous clip's latent. A copy of nikodemon's Motion Context Load Latent. |
 | **Geiru Context Trim** | Cuts the overlap off each decoded clip (picture and sound) so the clips join back to back. |
 | **Geiru Clip Combiner** | Joins your finished shot videos back into one video, with the overlaps cut out and the sound blended at every seam. |
@@ -242,6 +242,17 @@ Copies of the Save Latent and Load Latent nodes from **NikoDemon80**'s [ComfyUI-
 | Load | `latent_path` | The chain folder (the same folder Save uses). |
 | Load | `clip_index` | The clip to continue from. 0 on the first clip, which loads nothing. |
 | Load | `stock_format` | On = a standard H3 latent that stock nodes accept. |
+
+**What Save Latent keeps with each clip.** Besides the latent, the clip's file holds its prompt, its conditioning (prompt plus references) and the LoRAs on the sampler's model, written the way H3 Motion Context writes them (its `clip_record.py`, unchanged), so its Chain Upscale and Chain Prompt can read clips saved here.
+
+Three inputs on the node are marked **(optional with GCS)**: `prompt`, `conditioning` and `pin_frames`.
+- With the [Geiru Cutting Room](https://github.com/roycho87/geiru_cutting_room) nodes in the workflow (Geiru Prompt, Geiru Media Loader, Geiru Reference To Video), leave them unwired. The prompt, the conditioning and the Media Loader's links to the reference files are picked up by themselves.
+- Wire them only when they come from another pack's nodes. A wire always wins.
+- The hold and drop settings of the Geiru context nodes, the reference links and, for context windows, every window's prompt are saved under separate `geiru_` labels that other packs skip.
+- If a note can't be made, it's left out and the console says so. The latent always saves.
+
+Saving the conditioning makes each clip file bigger, since it holds the encoded prompt and references.
+
 
 ## Geiru Context Trim
 
