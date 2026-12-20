@@ -20,8 +20,29 @@ const BODY_PINK = "#6e2347";
 // Geiru Save / Load Latent: pink title, black body
 const BLACK_BODY = new Set(["GeiruSaveLatent", "GeiruLoadLatent"]);
 
+// ComfyUI light theme (it lightens every node: LiteGraph.nodeLightness above 0): Geiru Chain's buttons turn light with
+// dark text, like the other Geiru panels. Done here so Geiru Chain's own file stays a copy of NikoDemon80's code.
+const LIGHT_CSS = `
+.geiru-light .clownchain-chain{color:#2a2427;}
+.geiru-light .clownchain-chain-row button{background:#fff;border-color:#d9b7c5;color:#2a2427;}
+.geiru-light .clownchain-chain-row button:hover{background:#f3e9ee;}
+.geiru-light .clownchain-chain-row button.on{background:#e8eef8;border-color:#6f8bbd;color:#1f3a66;}
+`;
+function watchTheme() {
+    const s = document.createElement("style");
+    s.textContent = LIGHT_CSS;
+    document.head.appendChild(s);
+    const check = () => {
+        const v = Number(globalThis.LiteGraph?.nodeLightness);
+        document.documentElement.classList.toggle("geiru-light", Number.isFinite(v) && v > 0);
+    };
+    check();
+    setInterval(check, 700);
+}
+
 app.registerExtension({
     name: "clown.context.suite.colors",
+    setup() { watchTheme(); },
     async beforeRegisterNodeDef(nodeType, nodeData) {
         if (!CLOWN_NODES.has(nodeData.name)) return;
         const onCreated = nodeType.prototype.onNodeCreated;

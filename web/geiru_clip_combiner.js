@@ -12,6 +12,22 @@ const NODE = "GeiruClipCombiner";
 const ROUTE = "/geiru_clip_combiner";
 const TITLE_PINK = "#c2407a";
 const BODY_PINK = "#000000";   // black body, like Geiru Save / Load Latent
+const LIGHT_BODY = "#6e2347";  // ComfyUI light theme: the suite's pink body colour (the theme shows it light pink)
+
+// ComfyUI's light themes lighten every node (LiteGraph.nodeLightness above 0). Then the body takes the suite's colours
+// and the panel turns light; a body colour the user picked is left alone.
+function lightTheme() {
+  const v = Number(globalThis.LiteGraph?.nodeLightness);
+  const on = Number.isFinite(v) && v > 0;
+  document.documentElement.classList.toggle("geiru-light", on);
+  return on;
+}
+function themeCombiner(node) {
+  const want = lightTheme() ? LIGHT_BODY : BODY_PINK;
+  if ([BODY_PINK, LIGHT_BODY].includes(String(node.bgcolor || "").toLowerCase()) && node.bgcolor !== want) {
+    node.bgcolor = want; node.setDirtyCanvas?.(true, true);
+  }
+}
 const UPLOADS = "clip_combiner_uploads";
 const MIN_W = 470;                                   // the node never gets narrower than its buttons need
 const DEFAULT = { folder: "", clips: [], mode: "overlap", overlap: 39, blend_ms: 40, head_join: 22, tail_join: 22,
@@ -92,6 +108,33 @@ const CSS = `
 .gcc-bar div{height:5px;width:0;background:#D4537E;}
 .gcc-bar.busy div{width:35%;animation:gccbusy 1.2s ease-in-out infinite;}
 @keyframes gccbusy{0%{margin-left:-35%}100%{margin-left:100%}}
+
+/* ComfyUI light theme: light panels and dark text, like the other Geiru nodes. Videos and the timeline stay dark. */
+.geiru-light .gcc{color:#2a2427;}
+.geiru-light .gcc-credit,.geiru-light .gcc-dim,.geiru-light .gcc-msg,.geiru-light .gcc-w>span,.geiru-light .gcc-dd-none{color:#6f666a;}
+.geiru-light .gcc-pn,.geiru-light .gcc-pick{background:#fbf7f9;border-color:#d9b7c5;}
+.geiru-light .gcc-pick .list{background:#fff;}
+.geiru-light .gcc-pick .list.thumbs::-webkit-scrollbar-track{background:#ead9e0;}
+.geiru-light .gcc-dd-b,.geiru-light .gcc select,.geiru-light .gcc input[type=text],.geiru-light .gcc input[type=number],.geiru-light .gcc-w{background:#fff;color:#2a2427;border-color:#d9b7c5;}
+.geiru-light .gcc select option{background:#fff;color:#2a2427;}
+.geiru-light .gcc-dd-pop{background:#fff;box-shadow:0 6px 18px #0003;}
+.geiru-light .gcc-dd-i{color:#2a2427;}
+.geiru-light .gcc-dd-i:hover,.geiru-light .gcc-dd-i.k{background:#f3e9ee;}
+.geiru-light .gcc-dd-i.on{color:#b0346b;}
+.geiru-light .gcc-b,.geiru-light .gcc-seg span{background:#fff;border-color:#d9b7c5;color:#2a2427;}
+.geiru-light .gcc-b:hover{background:#f3e9ee;}
+.geiru-light .gcc-b.pk,.geiru-light .gcc-seg span.on{background:#c2407a;border-color:#a8336a;color:#fff;}
+.geiru-light .gcc-b.pk:hover{background:#a8336a;}
+.geiru-light .gcc-b.on{border-color:#2a9d7d;color:#1f7a61;}
+.geiru-light .gcc-seg{border-color:#d9b7c5;}
+.geiru-light .gcc-adv{color:#4a4246;}
+.geiru-light .gcc-sep{background:#d9b7c5;}
+.geiru-light .gcc-th,.geiru-light .gcc-tile{border-color:#d9b7c5;}
+.geiru-light .gcc-th .nm{background:#fff;color:#2a2427;}
+.geiru-light .gcc-th.on,.geiru-light .gcc-tile.cur{border-color:#D4537E;}
+.geiru-light .gcc-plus{border-color:#d9b7c5;color:#8d8388;}
+.geiru-light .gcc-plus:hover{color:#b0346b;border-color:#D4537E;}
+.geiru-light .gcc-bar{background:#ead9e0;}
 `;
 let cssOnce = false;
 function injectCss() { if (cssOnce) return; cssOnce = true; const s = document.createElement("style"); s.textContent = CSS; document.head.appendChild(s); }
@@ -523,6 +566,10 @@ app.registerExtension({
     nodeType.prototype.onNodeCreated = function () {
       const r = onCreated?.apply(this, arguments);
       this.color = TITLE_PINK; this.bgcolor = BODY_PINK;
+      themeCombiner(this);
+      const me = this, themeTimer = setInterval(() => { if (me.graph) themeCombiner(me); }, 700);
+      const gone = this.onRemoved;
+      this.onRemoved = function () { clearInterval(themeTimer); return gone?.apply(this, arguments); };
       hideWidget(W(this, "state"));
       const g = build(this);
       this.setSize?.([MIN_W, 620]);
