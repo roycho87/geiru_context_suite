@@ -1014,7 +1014,7 @@
    "type": "KSamplerSelect",
    "pos": [
     3220,
-    360
+    140
    ],
    "size": [
     300,
@@ -1062,8 +1062,8 @@
    "id": 123,
    "type": "BasicScheduler",
    "pos": [
-    3220,
-    524
+    3206,
+    -170
    ],
    "size": [
     270,
@@ -2111,8 +2111,8 @@
    "id": 3047,
    "type": "ConditioningCombine",
    "pos": [
-    3140.341244444481,
-    1600.2963155555572
+    3140,
+    2260
    ],
    "size": [
     300,
@@ -2163,8 +2163,8 @@
    "id": 3048,
    "type": "ConditioningCombine",
    "pos": [
-    3287.2938622222514,
-    1815.9776711111074
+    3287,
+    2390
    ],
    "size": [
     300,
@@ -2215,12 +2215,12 @@
    "id": 3063,
    "type": "GeiruSaveLatent",
    "pos": [
-    4057.9266338657344,
-    310.73366134265393
+    4058,
+    40
    ],
    "size": [
     320,
-    90
+    150
    ],
    "flags": {},
    "order": 47,
@@ -2248,6 +2248,27 @@
      "widget": {
       "name": "clip_index"
      },
+     "link": null
+    },
+    {
+     "name": "prompt",
+     "label": "prompt (optional with GCS)",
+     "type": "STRING",
+     "shape": 7,
+     "link": null
+    },
+    {
+     "name": "conditioning",
+     "label": "conditioning (optional with GCS)",
+     "type": "CONDITIONING",
+     "shape": 7,
+     "link": null
+    },
+    {
+     "name": "pin_frames",
+     "label": "pin_frames (optional with GCS)",
+     "type": "INT",
+     "shape": 7,
      "link": null
     }
    ],

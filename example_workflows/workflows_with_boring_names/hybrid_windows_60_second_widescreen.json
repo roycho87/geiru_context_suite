@@ -4674,7 +4674,7 @@
    ],
    "size": [
     320,
-    90
+    150
    ],
    "flags": {},
    "order": 0,
@@ -4703,6 +4703,27 @@
      "widget": {
       "name": "clip_index"
      },
+     "link": null
+    },
+    {
+     "name": "prompt",
+     "label": "prompt (optional with GCS)",
+     "type": "STRING",
+     "shape": 7,
+     "link": null
+    },
+    {
+     "name": "conditioning",
+     "label": "conditioning (optional with GCS)",
+     "type": "CONDITIONING",
+     "shape": 7,
+     "link": null
+    },
+    {
+     "name": "pin_frames",
+     "label": "pin_frames (optional with GCS)",
+     "type": "INT",
+     "shape": 7,
      "link": null
     }
    ],
@@ -5423,7 +5444,7 @@
     4042,
     -76,
     896,
-    444
+    531
    ],
    "color": "#3f789e",
    "font_size": 24,

@@ -1778,7 +1778,7 @@
    ],
    "size": [
     301.196875,
-    90
+    150
    ],
    "flags": {},
    "order": 47,
@@ -1807,6 +1807,27 @@
       "name": "clip_index"
      },
      "link": 40110
+    },
+    {
+     "name": "prompt",
+     "label": "prompt (optional with GCS)",
+     "type": "STRING",
+     "shape": 7,
+     "link": null
+    },
+    {
+     "name": "conditioning",
+     "label": "conditioning (optional with GCS)",
+     "type": "CONDITIONING",
+     "shape": 7,
+     "link": null
+    },
+    {
+     "name": "pin_frames",
+     "label": "pin_frames (optional with GCS)",
+     "type": "INT",
+     "shape": 7,
+     "link": null
     }
    ],
    "outputs": [
