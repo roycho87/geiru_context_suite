@@ -114,8 +114,8 @@ def _upstream(graph, start_id):
     return seen
 
 
-def found_conditioning(graph, unique_id):
-    """(conditioning, why not): what Geiru Reference To Video made for this clip in this run."""
+def _my_ref2v(graph, unique_id):
+    """(node id, why not): the Geiru Reference To Video node this Save Latent belongs to."""
     ids = [k for k, _ in _find_nodes(graph, REF2V_NODE)]
     if not ids:
         return None, None
@@ -123,12 +123,41 @@ def found_conditioning(graph, unique_id):
     mine = [k for k in ids if k in up] or (ids if len(ids) == 1 else [])
     if len(mine) != 1:
         return None, "more than one Geiru Reference To Video in the workflow; wire conditioning to pick one"
+    return mine[0], None
+
+
+def _stored(graph, node_id, attribute):
     import nodes
     cls = nodes.NODE_CLASS_MAPPINGS.get(REF2V_NODE)
-    stored = (getattr(cls, "LAST_CONDITIONING", None) or {}).get(mine[0])
-    if not stored or stored[0] != _inputs_key(graph.get(mine[0])):
+    stored = (getattr(cls, attribute, None) or {}).get(node_id)
+    if not stored or stored[0] != _inputs_key(graph.get(node_id)):
+        return None
+    return stored[1]
+
+
+def found_conditioning(graph, unique_id):
+    """(conditioning, why not): what Geiru Reference To Video made for this clip in this run."""
+    node_id, why = _my_ref2v(graph, unique_id)
+    if node_id is None:
+        return None, why
+    cond = _stored(graph, node_id, "LAST_CONDITIONING")
+    if cond is None:
         return None, "Geiru Reference To Video's conditioning from this run was not found; wire it to save it"
-    return stored[1], None
+    return cond, None
+
+
+def found_run(graph, unique_id):
+    """The real numbers of this run (clip, window count, prompts) as Geiru Reference To Video had them, or {}.
+
+    A clip index or a length can be wired from a math node, whose answer the browser does not know; Geiru Reference
+    To Video does, so its numbers win over the ones the browser wrote into the workflow.
+    """
+    try:
+        node_id, _ = _my_ref2v(graph, unique_id)
+        facts = _stored(graph, node_id, "LAST_RUN") if node_id is not None else None
+        return facts if isinstance(facts, dict) else {}
+    except Exception:
+        return {}
 
 
 def _context_settings(graph):
@@ -162,10 +191,15 @@ def gather(graph, unique_id, prompt=None, conditioning=None):
     except Exception:
         state = {}
     mode = state.get("mode") if state.get("mode") in MODES else None
+    real = found_run(graph, unique_id) if mode else {}
+    if real.get("mode") != mode:
+        real = {}
 
     def do_prompt():
         text = prompt
-        if text is None and mode == "motion":
+        if text is None and real.get("prompts"):
+            text = real["prompts"][0]
+        elif text is None and mode == "motion":
             text = motion_prompt(state)[0]
         elif text is None and mode == "windows":
             text = window_prompts(state, 1)[0]
@@ -200,12 +234,14 @@ def gather(graph, unique_id, prompt=None, conditioning=None):
         if mode:
             record = {"mode": mode}
             if mode == "motion":
-                record["clip"] = motion_prompt(state)[1]
+                record["clip"] = real.get("chain") or motion_prompt(state)[1]
             else:
-                run = state.get("run") or {}
+                run = dict(state.get("run") or {})
+                run.update({k: real[k] for k in ("count", "length", "context", "overlap") if real.get(k) is not None})
                 count = max(1, int(run.get("count") or 1))
-                record.update({"windows": window_prompts(state, count), "length": run.get("length"),
-                               "context": run.get("context"), "overlap": run.get("overlap")})
+                record.update({"windows": real.get("prompts") or window_prompts(state, count),
+                               "length": run.get("length"), "context": run.get("context"),
+                               "overlap": run.get("overlap")})
             labels[GEIRU_PROMPT_LABEL] = json.dumps(record)
         loaders = _find_nodes(graph, LOADER_NODE)
         if loaders:
@@ -214,10 +250,10 @@ def gather(graph, unique_id, prompt=None, conditioning=None):
             m = run.get("mode") if run.get("mode") in MODES else (mode or "windows")
             sets = ((media.get(m) or {}).get("sets")) or {}
             if m == "motion":
-                clip = max(1, int(run.get("chain") or 1))
+                clip = max(1, int(real.get("chain") or run.get("chain") or 1))
                 links = {"mode": m, "clip": clip, "items": resolve_set(sets, clip)}
             else:
-                count = max(1, int(run.get("count") or 1))
+                count = max(1, int(real.get("count") or run.get("count") or 1))
                 links = {"mode": m, "windows": [resolve_set(sets, i) for i in range(1, count + 1)]}
             labels[GEIRU_MEDIA_LABEL] = json.dumps(links)
             notes.append("media links")
