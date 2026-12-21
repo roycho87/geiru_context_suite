@@ -85,6 +85,8 @@ Copies the previous shot's real latents into the start of this shot and masks th
 
 Late lock needs the model plugged through Keystone.
 
+The higher the front late lock, the more motion is freed up, but the less the keystone protects against degradation.
+
 ## Geiru Keystone Attention
 
 Every frame's attention is shared between the prompt, references, sound, new frames, carried frames and keystone. Keystone Attention only re-splits the share between the **keystone** and the **carried frames**, on the 13 lighting blocks (31-33, 36-44, 47) that carry brightness. Works with any attention (Sage, PyTorch, Comfy Kitchen, ...).
