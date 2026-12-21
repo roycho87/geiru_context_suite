@@ -8,7 +8,6 @@ const CLOWN_NODES = new Set([
     "H3ClownShotCounter",
     "H3ClownChain",
     "H3ClownKeyframe",
-    "H3ClownLateLock",
     "H3ClownContextNoise",
     "H3ClownHybridWindows",
     "GeiruH3ContextTrimExperimental",

@@ -15,7 +15,7 @@ How it works (per attention call, per token, per head, exact):
   gets the rest of S. The output is corrected by that shift. Everything outside S is untouched.
 
 Needs Geiru Keystone in front (its av_latent goes into `latent`). Follows Geiru Context's
-degradation_protection switch: off = pass through, like Keystone / Late Lock / Context Noise.
+degradation_protection switch: off = pass through, like Keystone / Context Noise.
 
 Which tokens count as the carried context:
 - With Geiru Context / Anchoring: only the frames they held from another clip (they write which ones into the latent).

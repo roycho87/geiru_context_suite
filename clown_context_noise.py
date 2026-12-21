@@ -4,7 +4,7 @@ The idea is ethanfel's. On the Banodoco Discord (Aug 2026) he described recalcul
 noise to apply to the context every sampling steps, while fading that treatment to zero near the end of the context so
 the join stays clean". His own nodes are in https://github.com/ethanfel/ComfyUI-MiniMaxH3-Context-Loop (Drift-Control).
 All credit to him for it; this node just does the same thing on Geiru Context's held frames, so it can sit next to
-Geiru Keystone and Late Lock.
+Geiru Keystone.
 
 Instead of handing the held frames to H3 fully clean at every step, give them some of the sampler's current noise, more
 at the start of the held context and fading to none at its end, so the frames right next to the new ones stay clean.

@@ -31,7 +31,6 @@ Most important first. Everything is under the **Geiru Context Suite** category.
 | **Geiru Motion Context Adapter** | Adds the degradation protection to NikoDemon80's H3 Motion Context chains and Chain Upscale, from one node. |
 | **Geiru Hybrid Windows** | One long render (a minute or more) in overlapping windows, with the keystone in every window. |
 | **Geiru Window Director** | Optional, after Hybrid Windows: build the render one window at a time. |
-| **Geiru Late Lock** | Picks the step Keystone's latents come in, so the shot picks its own pose first. |
 | **Geiru Anchoring** | Holds a source's frames (and audio) at the end of this shot. |
 | **Geiru Shot Counter** | The shot number. Can follow the Motion Context Chain node's count. |
 | **Geiru Chain** | nikodemon's Motion Context Chain node, renamed. |
@@ -42,9 +41,9 @@ Most important first. Everything is under the **Geiru Context Suite** category.
 
 ## Degradation protection (one switch)
 
-Keystone, Late Lock, Keystone Attention and Context Noise keep their own settings. **Geiru Context**'s `degradation_protection` switch turns them all on (default) or off together. Use it on for long stretches of one scene, off around cuts. When the scene changes, point Keystone's `source_clip` at the first clip that fully shows the new scene.
+Keystone, Keystone Attention and Context Noise keep their own settings. **Geiru Context**'s `degradation_protection` switch turns them all on (default) or off together. Use it on for long stretches of one scene, off around cuts. When the scene changes, point Keystone's `source_clip` at the first clip that fully shows the new scene.
 
-**Wiring:** Geiru Context → Geiru Context Noise → (Geiru Anchoring) → Geiru Keystone → (Geiru Late Lock) → sampler, with the model through each of them, then through Geiru Keystone Attention to the guider.
+**Wiring:** Geiru Context → Geiru Context Noise → (Geiru Anchoring) → Geiru Keystone → sampler, with the model through each of them, then through Geiru Keystone Attention to the guider.
 
 **Turbo LoRA:** all testing used `minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg_rank_64_bf16`. Other turbos can handle the held frames differently; if you see degradation, try that one.
 
@@ -78,9 +77,13 @@ Copies the previous shot's real latents into the start of this shot and masks th
 
 | Setting | Meaning |
 |---|---|
-| `placement` | `keystone front` (default, recommended), `keystone front + back`, `capstone front + back`, `keystone front + capstone back`. |
+| `placement` | `keystone front` (default, recommended), `keystone front + back`, `capstone front + back`, `keystone front + capstone back`, `capstone front`. |
 | `source_clip` | The clip they come from (1 by default). Change it when the scene changes. |
 | `latent_folder` | Your chain's Save Latent folder (e.g. `h3_context`). Empty = use the source clip input. |
+| `front_late_lock` | Steps before the front latent comes in. Until then the model sees the normal context frame there. 0 (default) = from the first step. |
+| `back_late_lock` | Steps before the back latent is tacked on. 4 (default); 0 = from the first step. Greyed out when the placement has no back. |
+
+Late lock needs the model plugged through Keystone.
 
 ## Geiru Keystone Attention
 
@@ -206,7 +209,7 @@ You can change a window's prompt and the protection settings between windows. Ch
 
 ## Geiru Late Lock
 
-Goes between Keystone and the sampler. For the first `swap_step` steps the slot is empty so the shot picks its own pose, then Keystone's latent comes in. `slots`: capstone (default), keystone, or both. Default `swap_step` 4.
+Late Lock is now part of **Geiru Keystone**: use `front_late_lock` and `back_late_lock` on the Keystone node. The separate Late Lock node is gone. In an older workflow, delete the missing Late Lock node and plug the model through Keystone instead.
 
 ## Geiru Anchoring
 
@@ -295,7 +298,7 @@ Copies with plain names are in [Workflows with Boring Names](example_workflows/w
 | **Geiru Toneido Default** | `default_geiru_context_degradation_protection_workflow` | **Current default for continuations.** Context Noise + Keystone + Keystone Attention, with Geiru Save / Load Latent and Context Trim. |
 | Easily Distracted Clown | `long_chain_keystone_attention_and_context_noise` | Context Noise + Keystone + Keystone Attention. |
 | **Clown Biker Babe** | `hybrid_windows_window_director_8_windows` | **Current default for Hybrid Windows.** Window Director, 60 s in 8 windows. |
-| Mad Clown Inventor | `long_chain_keystone_and_late_lock` | Keystone + capstone + Late Lock. |
+| Mad Clown Inventor | `long_chain_keystone_and_late_lock` | Keystone + capstone, with late lock. |
 | Noisy Clown | `long_chain_plus_context_noise` | Mad Clown Inventor + Context Noise. |
 | Clown Coaster | `hybrid_windows_60_second_simple` | 60 s Hybrid Windows, 8 windows. |
 | Clowns for Picard | `hybrid_windows_60_second_widescreen` | Clown Coaster in widescreen with `sound_first`. |

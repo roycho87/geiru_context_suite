@@ -285,8 +285,8 @@ class H3ClownContextExperimental:
         }
         req.update(CONTEXT_AUDIO_INPUTS)
         req["degradation_protection"] = ("BOOLEAN", {"default": True,
-            "label_on": "on - Keystone / Late Lock / Context Noise run", "label_off": "off - they pass through",
-            "tooltip": "One switch for the degradation protection nodes after this one (Geiru Keystone, Geiru Late Lock, "
+            "label_on": "on - Keystone / Context Noise run", "label_off": "off - they pass through",
+            "tooltip": "One switch for the degradation protection nodes after this one (Geiru Keystone, "
                        "Geiru Context Noise). On = each runs with its own settings (anything you turned off on its own node "
                        "stays off). Off = they all pass through. Turn it on for long stretches of one scene, off around cuts "
                        "and scene changes."})
@@ -311,9 +311,9 @@ class H3ClownContextExperimental:
         raw = self._anchor(latent, head_frames, *args, **kwargs)[0]
         out = dict(raw)
         out["geiru_held"] = raw is not latent                     # False on the first shot: read by Geiru Protection LoRA (experimental repo)
-        out["geiru_protection"] = bool(degradation_protection)   # read by Keystone / Late Lock / Context Noise
+        out["geiru_protection"] = bool(degradation_protection)   # read by Keystone / Context Noise
         if not degradation_protection:
-            print("[Geiru Context] degradation protection off - Keystone, Late Lock and Context Noise will pass through")
+            print("[Geiru Context] degradation protection off - Keystone and Context Noise will pass through")
         return (out,)
 
     def _anchor(self, latent, head_frames, drop_last=17, drop_first=0, hold_audio=True, first_shot=1,
@@ -469,7 +469,7 @@ class H3BlockTailAnchorExperimental:
         out = self._anchor(latent, tail_frames, *args, **kwargs)[0]
         if out is not latent:                 # something is held at the end of this shot
             out = dict(out)
-            out["geiru_anchored"] = True       # Keystone / Late Lock skip the capstone (it would sit in the same place)
+            out["geiru_anchored"] = True       # Keystone skips the capstone (it would sit in the same place)
         return (out,)
 
     def _anchor(self, latent, tail_frames, drop_last=0, drop_first=17, hold_audio=True,
