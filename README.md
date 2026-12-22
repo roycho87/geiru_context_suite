@@ -37,7 +37,6 @@ Most important first. Everything is under the **Geiru Context Suite** category.
 | **Geiru Save Latent** | Saves a clip's latent (video + audio) so the next clip can continue from it, with its prompt, conditioning, LoRAs and reference links. A copy of nikodemon's Motion Context Save Latent. |
 | **Geiru Load Latent** | Loads the previous clip's latent. A copy of nikodemon's Motion Context Load Latent. |
 | **Geiru Context Trim** | Cuts the overlap off each decoded clip (picture and sound) so the clips join back to back. |
-| **Geiru Clip Combiner** | Joins your finished shot videos back into one video, with the overlaps cut out and the sound blended at every seam. |
 
 ## Degradation protection (one switch)
 
@@ -265,31 +264,7 @@ Goes between the decode and the video save. With `overlap_frames` 39 and `drop_l
 
 ## Geiru Clip Combiner
 
-Joins your finished shot videos back into one video. It's a panel with buttons, no inputs or outputs.
-
-It's based on my [Seamless Video Combiner](https://github.com/roycho87/workflows/tree/main/workflows/seamless_video_combiner) workflow and uses the same join math.
-
-If you're going to join your clips with this node or the Seamless Video Combiner, it's better not to use Geiru Context Trim: they need the overlap frames to make the joins, and Trim cuts them off.
-
-1. Pick a folder inside your output folder (the list is searchable, newest first, and looks for new folders each time you open it) and press **Load folder**, or **Load clips** to pick single clips from thumbnails (hover to play them with sound). You can also drop clips onto the clip bar.
-2. Put the clips in order on the clip bar, or switch some off. **Clear** empties the clip bar (nothing is deleted from disk).
-3. Watch the preview (▶ / ■, frame step, 1× to 3× speed, loop). The two-lane timeline shows the overlaps and joins, and you can drag the join lines.
-4. Drag the yellow brackets to save only part of it.
-5. Press **Combine**. The video is saved as `combined_00001.mp4` and so on.
-
-Only clips with both picture and sound are listed. Each clip's real length is read from the file, so clips don't need to be the same length.
-
-| Mode | What it does |
-|---|---|
-| Overlap | The next clip starts at its join frame. The clip before it loses (overlap − join) frames off its end. |
-| Trim only odds | Odd clips lose the overlap at both ends, even clips stay whole. Going into an odd clip, the sound blend finishes 50 ms before the cut. |
-| End to end | Nothing is cut. |
-
-The sound is blended for 40 ms at every seam and stays the same length as the picture. **Advanced** has the codec (h264 / h265), CRF, preset and pixel format.
-
-It only reads from and saves to ComfyUI's output folder. Clips you drop on the bar are copied into `output/clip_combiner_uploads/`.
-
-Needs ffmpeg (on your system, or from the `imageio-ffmpeg` package).
+**Moved to the [Geiru Cutting Room](https://github.com/roycho87/geiru_cutting_room)** in 1.1.50, because it's a better fit there. It's the same node with the same name, so workflows that use it keep working once the Cutting Room is installed.
 
 ## Example workflows
 
