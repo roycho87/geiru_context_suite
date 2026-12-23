@@ -422,7 +422,7 @@ class GeiruMotionContextAdapter:
                 "head_chunks": ("INT", {"default": 0, "min": 0, "max": 64,
                     "tooltip": "Keystone attention's memory use. 0 = auto. Out of memory? Try 8, then 14. Same "
                                "result either way."}),
-                "context_noise": ("FLOAT", {"default": 0.8, "min": 0.0, "max": 1.0, "step": 0.05,
+                "context_noise": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.05,
                     "tooltip": "How much of the current noise the first held latent gets, fading to none at the "
                                "join. 0 = off. ethanfel's (Lumifel's) context noise."}),
                 "context_noise_fade": (FADES, {"default": "linear",
@@ -501,7 +501,7 @@ class GeiruMotionContextAdapter:
         return cls.h3mc_upscale_guard(values)
 
     def adapt(self, geiru_protection=True, degradation_protection="MC and Upscale", source_clip=1,
-              keystone_attention=10.0, block_mode="lighting blocks", blocks=LIGHTING_BLOCKS, head_chunks=0, context_noise=0.8,
+              keystone_attention=10.0, block_mode="lighting blocks", blocks=LIGHTING_BLOCKS, head_chunks=0, context_noise=1.0,
               context_noise_fade="linear", capstone="off", model=None, latent=None, graph=None, unique_id=None):
         s = _settings(geiru_protection, degradation_protection, source_clip, keystone_attention, block_mode, blocks,
                       head_chunks, context_noise, context_noise_fade, capstone)

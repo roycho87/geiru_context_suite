@@ -102,7 +102,7 @@ Put it on the model line right before the guider and plug Keystone's `av_latent`
 
 ## Geiru Context Noise
 
-ethanfel's context noise on Geiru Context's held frames: most noise at the start of the held context, none at the join, so H3 reads the context instead of copying it. Strength 0.8, fade linear.
+ethanfel's context noise on Geiru Context's held frames: most noise at the start of the held context, none at the join, so H3 reads the context instead of copying it. Strength 1.0, fade linear.
 
 ## Geiru Motion Context Adapter
 
@@ -134,7 +134,7 @@ Motion Context has to be on **masked** hold. The adapter stops with an error tha
 | `keystone_attention` | How much harder the keystone pulls. 10 (default); 1 = off. |
 | `block_mode` / `blocks` | `lighting blocks`, or `custom blocks` with your own list. |
 | `head_chunks` | Memory use for keystone attention. 0 = auto. Same result either way. |
-| `context_noise` / `context_noise_fade` | Context noise on the held frames. 0.8 (default); 0 = off. |
+| `context_noise` / `context_noise_fade` | Context noise on the held frames. 1.0 (default); 0 = off. |
 | `capstone` | off (default), or the step the source clip's last frame comes in at the back. |
 
 The first clip, and every clip up to `source_clip`, passes through untouched.

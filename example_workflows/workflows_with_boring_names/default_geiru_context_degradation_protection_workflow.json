@@ -2572,7 +2572,7 @@
       },
       "widgets_values": [
         true,
-        0.8,
+        1.0,
         "linear",
         true
       ],
