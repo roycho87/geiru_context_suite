@@ -36,7 +36,15 @@ function watchTheme() {
         document.documentElement.classList.toggle("geiru-light", Number.isFinite(v) && v > 0);
     };
     check();
-    setInterval(check, 700);
+    // looks only when the page's theme colours or classes change, never on a timer
+    let timer = 0;
+    const moved = () => {
+        if (timer) return;
+        timer = setTimeout(() => { timer = 0; check(); setTimeout(check, 400); }, 30);
+    };
+    new MutationObserver(moved).observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class"] });
+    new MutationObserver(moved).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    setTimeout(check, 1500);      // ComfyUI may still be putting its theme on while it starts
 }
 
 app.registerExtension({
