@@ -173,10 +173,20 @@ function contentHeight(root) {
   return h ? h + 6 * (kids.length - 1) + 6 + 6 : null;   // gaps, padding, a little room
 }
 
+// ComfyUI asks for the node's height on every redraw, and measuring makes the browser lay the page out again. So the
+// height is kept, and only measured again when the buttons or the strip change. False while there's nothing to measure.
+function measure(node) {
+  const g = node._gwd;
+  const h = g ? contentHeight(g.root) : null;
+  if (h == null) return false;
+  g.height = h;
+  return true;
+}
+
 // keep the node at least as tall as its buttons and strip, so nothing spills out of it
 function fit(node) {
   requestAnimationFrame(() => {
-    if (contentHeight(node._gwd?.root ?? document.createElement("div")) == null) return;
+    if (!measure(node)) return;
     const min = node.computeSize?.();
     if (!min) return;
     if (node.size[1] < min[1] || node.size[0] < min[0]) {
@@ -328,10 +338,16 @@ app.registerExtension({
       swallow(root);
       const dom = this.addDOMWidget("window_director", "GEIRU_WINDOW_DIRECTOR", root, {
         serialize: false,
-        getMinHeight: () => contentHeight(root) ?? 150,
+        getMinHeight: () => this._gwd?.height ?? 150,
       });
-      dom.computeSize = (width) => [width, contentHeight(root) ?? 150];
+      dom.computeSize = (width) => [width, this._gwd?.height ?? 150];
       this._gwd = { root, status: null, awaiting: false, directing: false, meta, strip, approve, reroll, rewind, replace, direct, blend, reset };
+      // the strip wraps onto more lines, or fewer, when the node is made narrower or wider
+      const watch = new ResizeObserver(() => {
+        const before = this._gwd.height;
+        if (measure(this) && this._gwd.height !== before) fit(this);
+      });
+      for (const k of root.children) watch.observe(k);
       approve.onclick = (e) => { e.stopPropagation(); this._gwd.directing = false; press(this, "approve"); };
       reroll.onclick = (e) => { e.stopPropagation(); this._gwd.directing = false; press(this, "reroll"); };
       rewind.onclick = (e) => { e.stopPropagation(); this._gwd.directing = false; press(this, "rewind"); };
@@ -391,7 +407,7 @@ app.registerExtension({
       if (this._gwd) { this._gwd.awaiting = false; refresh(this); }
       // a node saved while it was growing: bring it back down to what it needs, once it's laid out
       const shrink = (tries) => requestAnimationFrame(() => {
-        if (!this._gwd || contentHeight(this._gwd.root) == null) { if (tries > 0) shrink(tries - 1); return; }
+        if (!this._gwd || !measure(this)) { if (tries > 0) shrink(tries - 1); return; }
         const min = this.computeSize?.();
         if (min && this.size[1] > min[1] + 40) { this.setSize([this.size[0], min[1]]); this.setDirtyCanvas?.(true, true); }
       });
