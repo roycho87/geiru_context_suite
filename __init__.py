@@ -35,6 +35,15 @@ try:
 except Exception as _e:
     print(f"[Geiru Context Suite] Geiru Motion Context Adapter not loaded: {_e}")
 
+# Geiru Upscale, Geiru Decode, Geiru Protection Override and Geiru Upscale LoRA. Loaded on their own, so an older ComfyUI
+# can't stop the rest of the pack loading.
+try:
+    from .geiru_upscale import NODE_CLASS_MAPPINGS as _UP_NODES, NODE_DISPLAY_NAME_MAPPINGS as _UP_NAMES
+    NODE_CLASS_MAPPINGS = {**NODE_CLASS_MAPPINGS, **_UP_NODES}
+    NODE_DISPLAY_NAME_MAPPINGS = {**NODE_DISPLAY_NAME_MAPPINGS, **_UP_NAMES}
+except Exception as _e:
+    print(f"[Geiru Context Suite] Geiru Upscale not loaded: {_e}")
+
 # Geiru Clip Combiner moved to the Geiru Cutting Room (github.com/roycho87/geiru_cutting_room) in 1.1.50.
 
 WEB_DIRECTORY = "./web"

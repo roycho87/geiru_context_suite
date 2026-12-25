@@ -9,7 +9,8 @@ geiru_clip_record.py), so his Chain Upscale and Chain Prompt read clips saved he
 Geiru's own notes go under separate labels other packs skip:
     geiru_prompt    Geiru Prompt's mode and, for context windows, every window's prompt
     geiru_media     Geiru Media Loader's links to this clip's reference files
-    geiru_context   the hold / drop settings of the Geiru context nodes in the run, whatever numbers they use
+    geiru_context   the settings of the Geiru context and protection nodes in the run (hold / drop, Keystone, Keystone
+                    Attention, Context Noise, Hybrid Windows), whatever numbers they use. Geiru Upscale reads them.
 
 With the Geiru Cutting Room nodes (Geiru Prompt, Geiru Media Loader, Geiru Reference To Video) in the workflow,
 the prompt, conditioning and media links are picked up by themselves. A wired input always wins.
@@ -28,7 +29,9 @@ MODES = ("windows", "motion")
 GEIRU_PROMPT_LABEL = "geiru_prompt"
 GEIRU_MEDIA_LABEL = "geiru_media"
 GEIRU_CONTEXT_LABEL = "geiru_context"
-_CONTEXT_CLASSES = ("H3ClownContext", "GeiruContext", "H3ClownKeyframe", "GeiruH3ContextTrim", "H3BlockTailAnchor")
+_CONTEXT_CLASSES = ("H3ClownContext", "GeiruContext", "H3ClownKeyframe", "GeiruH3ContextTrim", "H3BlockTailAnchor",
+                    "GeiruKeystoneAttention", "H3ClownHybridWindows")
+GEIRU_NOTES_VERSION_LABEL = "geiru_notes_version"     # 2 = Keystone Attention is in the notes when it was used
 
 
 def _json(text, fallback):
@@ -160,6 +163,21 @@ def found_run(graph, unique_id):
         return {}
 
 
+def _wired_value(graph, link, depth=8):
+    """The value of a setting wired from a plain value node (Int, Float, Boolean, String, ...), else None."""
+    for _ in range(depth):
+        node = graph.get(str(link[0])) if isinstance(graph, dict) else None
+        inputs = (node or {}).get("inputs") or {}
+        if "value" not in inputs or len(inputs) > 2:
+            return None
+        v = inputs["value"]
+        if _is_link(v):
+            link = v
+            continue
+        return v if isinstance(v, (int, float, bool, str)) else None
+    return None
+
+
 def _context_settings(graph):
     out = []
     for node_id, node in (graph or {}).items():
@@ -168,9 +186,19 @@ def _context_settings(graph):
         kind = str(node.get("class_type") or "")
         if not kind.startswith(_CONTEXT_CLASSES):
             continue
-        settings = {k: v for k, v in (node.get("inputs") or {}).items()
-                    if isinstance(v, (int, float, bool, str)) and len(str(v)) < 200}
-        out.append({"node": kind, "id": str(node_id), "settings": settings})
+        settings, wired = {}, []
+        for k, v in (node.get("inputs") or {}).items():
+            if _is_link(v):
+                v = _wired_value(graph, v)
+                if v is None:
+                    wired.append(k)
+                    continue
+            if isinstance(v, (int, float, bool, str)) and len(str(v)) < 200:
+                settings[k] = v
+        entry = {"node": kind, "id": str(node_id), "settings": settings}
+        if wired:
+            entry["wired"] = wired                    # came from another node, value not known here
+        out.append(entry)
     return out
 
 
@@ -260,6 +288,7 @@ def gather(graph, unique_id, prompt=None, conditioning=None):
         context = _context_settings(graph)
         if context:
             labels[GEIRU_CONTEXT_LABEL] = json.dumps(context)
+        labels[GEIRU_NOTES_VERSION_LABEL] = "2"
 
     attempt("prompt", do_prompt)
     attempt("conditioning", do_conditioning)

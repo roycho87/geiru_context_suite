@@ -29,6 +29,10 @@ Most important first. Everything is under the **Geiru Context Suite** category.
 | **Geiru Keystone Attention** | Makes the keystone pull harder than the carried frames on the lighting blocks, holding clip 1's brightness. |
 | **Geiru Context Noise** | ethanfel's context noise on the held frames, so H3 doesn't copy them too exactly. |
 | **Geiru Motion Context Adapter** | Adds the degradation protection to NikoDemon80's H3 Motion Context chains and Chain Upscale, from one node. |
+| **Geiru Upscale** | Upscales each clip of a chain right after it's saved, with its degradation protection, and continues from the last upscaled clip by itself. |
+| **Geiru Upscale LoRA** | Optional, for Geiru Upscale: a LoRA for the upscale only, on just the steps you pick. |
+| **Geiru Protection Override** | Optional, for Geiru Upscale: see each clip's protection settings while it upscales, or use your own. |
+| **Geiru Decode** | Decodes an H3 clip, picture and sound, and saves it as an mp4. PNG frames only if you want them. |
 | **Geiru Hybrid Windows** | One long render (a minute or more) in overlapping windows, with the keystone in every window. |
 | **Geiru Window Director** | Optional, after Hybrid Windows: build the render one window at a time. |
 | **Geiru Anchoring** | Holds a source's frames (and audio) at the end of this shot. |
@@ -141,6 +145,61 @@ The first clip, and every clip up to `source_clip`, passes through untouched.
 
 Workflows saved with an older adapter need the node added again: the settings changed.
 
+## Geiru Upscale
+
+Upscales a chain clip by clip, in the same run that makes it. It reads the file **Geiru Save Latent** just saved (the clip, its sound, its prompt and references, and its protection settings), so there's almost nothing to wire:
+
+```
+Geiru Save Latent (latent_path) → Geiru Upscale → Geiru Decode
+model → Geiru Upscale
+```
+
+1. It makes the clip bigger with the H3 latent upscaler.
+2. It holds the frames shared with the last upscaled clip, so the clips join exactly.
+3. It redraws the last steps with the clip's own prompt, references and degradation protection. The sound goes through locked: the redraw hears it, and it comes out unchanged.
+4. It saves the upscaled latent for the next clip.
+
+**Ready-made workflow:** [Geiru_Cutting_Room_Upscale](https://github.com/roycho87/geiru_cutting_room/blob/main/example_workflows/Geiru_Cutting_Room_Upscale.json) in the Geiru Cutting Room.
+
+**You need:**
+
+- The **3D** H3 latent upscaler by **LBH-123-AI** ([download](https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler)) in `models/latent_upscale_models`, and an up-to-date ComfyUI. No other node pack.
+- The clip's prompt and references in its file. With [Geiru Reference To Video](https://github.com/roycho87/geiru_cutting_room) in the workflow that happens by itself. With another pack's node, wire its conditioning into Geiru Save Latent.
+
+| Setting | Meaning |
+|---|---|
+| `scale` | How much bigger. 1.5 (default). Keep it the same for the whole chain. |
+| `steps` / `redraw_steps` | The length of the whole schedule, and how many steps at the end of it are redrawn. 8 and 2 (default) runs steps 7 and 8. More redraw steps = more new detail, and more change. |
+| `seed` | One seed for the whole chain. |
+| `protection` | On (default): use the protection the clip was made with. Off: a plain upscale. |
+| `tiling` / `token_budget` | Off (default): the whole frame at once. On: in tiles no bigger than `token_budget`, for less memory. INT8 models have crashed above about 75,000 tokens in one go, so turn it on for long clips. |
+| `upscale_folder` | Where the upscaled latents go. Upscale in order from clip 1, and use another folder for another video. |
+
+### Geiru Upscale LoRA
+
+The clip's own LoRAs are not loaded for the upscale. LoRAs on the model you plug in are used on every step. For a LoRA on only some of the steps, use this node and plug it into `upscale_loras`. For more than one, plug them into each other.
+
+`use_on_steps`: `8`, or `7-8`, or `5, 7`, or `all`. Steps count on the whole schedule, and only the redrawn ones run: with `redraw_steps` 2 that's 7 and 8, with 4 it's 5 to 8.
+
+### Geiru Protection Override
+
+You don't need this one. Without it, Geiru Upscale uses what each clip was made with.
+
+- **follow latent notes** (default): the same, and the greyed-out settings show each clip's protection while it upscales.
+- **custom protection settings**: use the settings on the node instead. They're the same as on Geiru Hybrid Windows, plus `source_clip`.
+
+Clips saved with a version before 1.1.54 don't have their Keystone Attention settings in the file. They get the default (balance 10).
+
+### Geiru Decode
+
+| `decode` | |
+|---|---|
+| normal decode (default) | Fastest. The whole clip sits in RAM. |
+| stream decode | Low RAM, slower. The frames go straight into the mp4. Same picture. |
+| normal / stream decode + PNG | Also saves every frame as a PNG in `png_folder`, in a folder with the mp4's name. |
+
+The mp4 is H.264 at crf 12, 24 fps. It works with any H3 video and audio latent, not only upscaled ones.
+
 ## Geiru Hybrid Windows
 
 Built on **kijai**'s H3 context windows and works like **JalenBrunson**'s [ComfyUI-HybridWindows](https://github.com/Jalen-Brunson/ComfyUI-HybridWindows) (after the [Rolling Diffusion](https://arxiv.org/abs/2402.09470) paper). I added the keystone, capstone and keystone attention.
@@ -247,12 +306,12 @@ Copies of the Save Latent and Load Latent nodes from **NikoDemon80**'s [ComfyUI-
 | Load | `clip_index` | The clip to continue from. 0 on the first clip, which loads nothing. |
 | Load | `stock_format` | On = a standard H3 latent that stock nodes accept. |
 
-**What Save Latent keeps with each clip.** Besides the latent, the clip's file holds its prompt, its conditioning (prompt plus references) and the LoRAs on the sampler's model, written the way H3 Motion Context writes them (its `clip_record.py`, unchanged), so its Chain Upscale and Chain Prompt can read clips saved here.
+**What Save Latent keeps with each clip.** Besides the latent, the clip's file holds its prompt, its conditioning (prompt plus references) and the LoRAs on the sampler's model, written the way H3 Motion Context writes them (its `clip_record.py`, unchanged), so its Chain Upscale and Chain Prompt can read clips saved here. [Geiru Upscale](#geiru-upscale) reads them too.
 
 Three inputs on the node are marked **(optional with GCS)**: `prompt`, `conditioning` and `pin_frames`.
 - With the [Geiru Cutting Room](https://github.com/roycho87/geiru_cutting_room) nodes in the workflow (Geiru Prompt, Geiru Media Loader, Geiru Reference To Video), leave them unwired. The prompt, the conditioning and the Media Loader's links to the reference files are picked up by themselves.
 - Wire them only when they come from another pack's nodes. A wire always wins.
-- The hold and drop settings of the Geiru context nodes, the reference links and, for context windows, every window's prompt are saved under separate `geiru_` labels that other packs skip.
+- The settings of the Geiru context and protection nodes (hold and drop, Keystone, Keystone Attention, Context Noise, Hybrid Windows), the reference links and, for context windows, every window's prompt are saved under separate `geiru_` labels that other packs skip.
 - If a note can't be made, it's left out and the console says so. The latent always saves.
 
 Saving the conditioning makes each clip file bigger, since it holds the encoded prompt and references.
