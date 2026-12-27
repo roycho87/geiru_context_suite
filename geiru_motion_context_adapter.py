@@ -35,9 +35,20 @@ On a refine pass the clip's real latent 0 is back in place, so this node's model
 again for that pass (and the capstone, when it is on, is in from the pass's first step). The real frames are put
 back afterwards, the same as on the main pass.
 
+Two other packs work too, with the same node and no extra inputs. Neither leaves a note, so the held frames are read
+from the lock itself (the latents locked at the start of the clip), and the source clip is found like this:
+    seitanism's MultiRef : wired to H3 Start Masked Context, H3 Generated AV Masked Context or H3 Song Audio + Masked
+                           Video Context. The wires are followed back from clip to clip to the source clip's sampler.
+    ethanfel's Context Loop : wired to the Context Loop Context node's latent, with the scene on Hard AV or Soft AV.
+                           The source clip is the one the loop saved to disk.
+Anything else gets the same error as before.
+
 geiru_protection off turns everything off. Settings that turn a part off: keystone_attention 1, context_noise 0,
 capstone "off". The keystone is always in.
 """
+
+import json
+import os
 
 import torch
 
@@ -358,6 +369,292 @@ class _UpscaleGuard:
 
 # --- the node ----------------------------------------------------------------------------------------------------
 
+def _protect(latent, model, s, d0, n, src, shot):
+    """(latent, model) with the protection on: the suite's Context Noise, Keystone, capstone and Keystone Attention on
+    held latents d0 .. d0 + n - 1, with the keystone from the source clip's latent `src`."""
+    nodes = _suite("nodes")
+    video = _video_of(latent)
+    src_video = _video_of(src)
+    out = dict(latent)
+    out["geiru_protection"] = True
+    out["geiru_held_latents"] = nodes._held_list(latent, d0, n)     # what Keystone Attention counts as context
+    m = model
+    if s["noise"] > 0.0:
+        cn = _suite("clown_context_noise")
+        out, m = cn.H3ClownContextNoise().noise(out, True, s["noise"], s["fade"], True, m)
+    kf = _suite("clown_keyframe")
+    back = None
+    if s["keystone"]:
+        out, m = kf.H3ClownKeyframe().graft(out, True, keyframe=src, shot_number=int(shot),
+                                            placement="keystone front", model=m, source_clip=s["source_clip"])
+    if s["capstone"] >= 0:
+        cap_i = _capstone_index(src_video.shape[2])
+        if cap_i > 0 and _capstone_index(video.shape[2]) > 0:
+            back = src_video[:1, :, cap_i:cap_i + 1].clone()
+            out = dict(out)
+            out["clown_keyframe_back"] = back                        # Keystone Attention counts it too
+            m = kf._set_tack(m, back, s["capstone"], WHO)
+            print(f"[{WHO}] capstone (clip {s['source_clip']} latent {cap_i}) tacked onto the back from step "
+                  f"{s['capstone'] + 1}")
+    if abs(s["balance"] - 1.0) > 1e-6:
+        ka = _suite("keystone_attention")
+        m = ka.GeiruKeystoneAttention().patch(m, out, s["balance"], s["block_mode"], s["blocks"], True,
+                                              "context slice", s["head_chunks"])[0]
+    # the latent goes on with the held frames fully locked; the model puts the loosened lock (Context Noise)
+    # on while a pass runs, and shows the keystone again on a later pass (a refine pass) it is wired into
+    keystone_ref = _video_of(out)[:1, :, 0:1].clone() if s["keystone"] else None
+    out, loose = _relock(out, d0, n)
+    m = _gate(m, loose, keystone_ref, back)
+    print(f"[{WHO}] clip {shot}: protected (source clip {s['source_clip']}, held latents {d0}..{d0 + n - 1})")
+    return out, m
+
+
+# --- MultiRef and Context Loop --------------------------------------------------------------------------------------
+# Neither pack leaves a note on its latent. The held frames are read from the lock itself, and the source clip is found
+# through the workflow's wires. A few of these can only be known while the workflow runs (which start a switch picked,
+# what a loop has saved), so this node hands the rest of its work to the helper node below, which gets them as inputs.
+
+MULTIREF = {                                      # node: its previous clip input
+    "MiniMaxH3StartMaskedContext": "live_starter_latent",
+    "MiniMaxH3GeneratedAVMaskedContext": "source_latent",
+    "MiniMaxH3SongMaskedAVContext": "source_latent",
+}
+CONTEXT_LOOP = "MiniMaxH3ChainContext"            # ethanfel's MiniMax H3 Context Loop Context
+LOOP_LATENT, LOOP_CARRIED = 3, 2                  # its latent and is_continuation outputs
+
+
+def _is_link(v):
+    return isinstance(v, (list, tuple)) and len(v) == 2 and isinstance(v[0], str) and isinstance(v[1], (int, float))
+
+
+def _node(dyn, node_id):
+    try:
+        return dyn.get_node(str(node_id)) or {}
+    except Exception:
+        return {}
+
+
+def _gives_latent(dyn, link):
+    """True when a wire carries a latent (or anything, like a switch), so it is worth following back."""
+    try:
+        import nodes as comfy_nodes
+        types = comfy_nodes.NODE_CLASS_MAPPINGS[_node(dyn, link[0]).get("class_type")].RETURN_TYPES
+        kind = str(types[int(link[1])])
+    except Exception:
+        return False
+    return "LATENT" in kind or "*" in kind
+
+
+def _clip_before(dyn, link):
+    """The MultiRef context node behind the sampler a wire comes from: the clip that was itself continued, or None."""
+    queue, seen = [link], set()
+    while queue:
+        node_id = str(queue.pop(0)[0])
+        if node_id in seen:
+            continue
+        seen.add(node_id)
+        node = _node(dyn, node_id)
+        if node.get("class_type") in MULTIREF:
+            return node_id
+        queue += [v for v in (node.get("inputs") or {}).values() if _is_link(v) and _gives_latent(dyn, v)]
+    return None
+
+
+def _multiref_clips(dyn, node_id, starter=True):
+    """The finished latents of the clips before this one, clip 1 first, as wires. starter: whether the chain begins
+    with a clip made in this workflow (H3 Start Masked Context can start from an existing video instead)."""
+    clips = []
+    while node_id is not None:
+        node = _node(dyn, node_id)
+        kind, inputs = node["class_type"], node.get("inputs") or {}
+        link = inputs.get(MULTIREF[kind])
+        if kind == "MiniMaxH3StartMaskedContext" and not starter:
+            link = None
+        if not _is_link(link):
+            if kind == "MiniMaxH3SongMaskedAVContext" and _is_link(inputs.get("source_frames")):
+                _stop("MultiRef's H3 Song Audio + Masked Video Context gets the previous clip as pictures "
+                      "(source_frames). Wire the previous clip's latent into its source_latent instead, so clip 1 "
+                      "can be found.")
+            break
+        clips.insert(0, list(link))
+        node_id = _clip_before(dyn, link)
+    return clips
+
+
+def _start_node(dyn, node_id):
+    """The H3 Start Masked Context this chain begins with, or None."""
+    while node_id is not None:
+        node = _node(dyn, node_id)
+        if node["class_type"] == "MiniMaxH3StartMaskedContext":
+            return node
+        link = (node.get("inputs") or {}).get(MULTIREF[node["class_type"]])
+        node_id = _clip_before(dyn, link) if _is_link(link) else None
+    return None
+
+
+def _other_pack(dyn, unique_id, latent, model, s):
+    """What this node returns when it is wired straight to a MultiRef or Context Loop context node, else None."""
+    if dyn is None or unique_id is None:
+        return None
+    inputs = _node(dyn, unique_id).get("inputs") or {}
+    link = inputs.get("latent")
+    if not _is_link(link):
+        return None
+    kind = _node(dyn, link[0]).get("class_type")
+    give = {"settings": json.dumps(s), "model": inputs.get("model"), "latent": list(link)}
+    if kind in MULTIREF and int(link[1]) == 0:
+        want = s["source_clip"]
+        clips = _multiref_clips(dyn, str(link[0]))
+        give.update(pack="MultiRef", shot=len(clips) + 1)
+        if want <= len(clips):
+            give["source"] = clips[want - 1]
+        start = _start_node(dyn, str(link[0]))
+        if start is not None:
+            clips = _multiref_clips(dyn, str(link[0]), starter=False)
+            give.update(start_mode=(start.get("inputs") or {}).get("start_mode"), shot_existing=len(clips) + 1)
+            if want <= len(clips):
+                give["source_existing"] = clips[want - 1]
+    elif kind == CONTEXT_LOOP and int(link[1]) == LOOP_LATENT:
+        state = (_node(dyn, link[0]).get("inputs") or {}).get("state")
+        if not _is_link(state):
+            return None
+        give.update(pack="Context Loop", shot=0, state=list(state), carried=[str(link[0]), LOOP_CARRIED])
+    else:
+        return None
+    if model is None:
+        _stop("wire the model through this node (model in, model out to the guider / sampler).")
+    from comfy_execution.graph_utils import GraphBuilder
+    graph = GraphBuilder()
+    helper = graph.node(HELPER_ID, **{k: v for k, v in give.items() if v is not None})
+    return {"result": (helper.out(0), helper.out(1)), "expand": graph.finalize()}
+
+
+def _locked_start(latent):
+    """(latent with a full-size mask, how many latents at its start are fully locked). MultiRef and Context Loop masks
+    have one channel; the suite's nodes want the latent's own shape."""
+    old = latent.get("noise_mask") if isinstance(latent, dict) else None
+    if old is None:
+        return latent, 0
+    nodes = _suite("nodes")
+    parts, masks = list(nodes._split(latent["samples"])), list(nodes._split(old))
+    if len(parts) != len(masks):
+        return latent, 0
+    vi = max(range(len(parts)), key=lambda i: parts[i].ndim)
+    video, vm = parts[vi], masks[vi]
+    if video.ndim != 5 or vm.ndim != 5 or vm.shape[2] != video.shape[2]:
+        return latent, 0
+    n = 0
+    while n < int(vm.shape[2]) and float(vm[:, :, n].max()) <= 1e-6:
+        n += 1
+    try:
+        masks = [m if m.shape == p.shape else m.expand(p.shape).clone() for m, p in zip(masks, parts)]
+    except Exception:
+        masks[vi] = vm.expand(video.shape).clone()
+    out = dict(latent)
+    out["noise_mask"] = nodes.NestedTensor(tuple(masks)) if len(masks) > 1 else masks[0]
+    return out, n
+
+
+def _loop_clip(state, want):
+    """Clip `want` as Context Loop saved it: its checkpoint's video latent."""
+    import folder_paths
+    saved = next((g for g in (state.get("segments") or []) if int(g.get("index", -1)) == want), None)
+    path = str((saved or {}).get("checkpoint") or "")
+    root = os.path.realpath(folder_paths.get_output_directory())
+    full = os.path.realpath(os.path.join(root, path)) if path else ""
+    if not full or not full.startswith(root + os.sep) or not os.path.isfile(full):
+        _stop(f"could not find scene {want} in what Context Loop has saved for this run"
+              + (f" ({path})" if path else "") + f". The keystone comes from it. Make scene {want} in this run first, or "
+              "change source_clip.")
+    from safetensors import safe_open
+    with safe_open(full, framework="pt") as f:
+        if "video" not in f.keys():
+            _stop(f"scene {want}'s saved file has no video latent in it ({path}).")
+        video = f.get_tensor("video")
+    print(f"[{WHO}] source clip {want} loaded from {path}")
+    return {"samples": video}
+
+
+HELPER_ID = "GeiruMotionContextAdapterHelper"
+
+
+class GeiruMotionContextAdapterHelper:
+    """Not for the canvas: Geiru Motion Context Adapter adds it by itself while a MultiRef or Context Loop workflow runs."""
+
+    CATEGORY = "Geiru Context Suite/internal"
+    RETURN_TYPES = ("MODEL", "LATENT")
+    RETURN_NAMES = ("model", "latent")
+    FUNCTION = "run"
+    DEV_ONLY = True
+    DESCRIPTION = "Used by Geiru Motion Context Adapter by itself. Don't add it by hand."
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {"settings": ("STRING", {"default": "{}"}), "pack": ("STRING", {"default": ""}),
+                         "shot": ("INT", {"default": 1, "min": 0, "max": 99999}),
+                         "model": ("MODEL",), "latent": ("LATENT",)},
+            "optional": {"source": ("LATENT", {"lazy": True}), "source_existing": ("LATENT", {"lazy": True}),
+                         "start_mode": ("STRING", {"forceInput": True}),
+                         "shot_existing": ("INT", {"default": 1, "min": 0, "max": 99999}),
+                         "state": ("*",), "carried": ("BOOLEAN", {"forceInput": True})},
+        }
+
+    @classmethod
+    def VALIDATE_INPUTS(cls, input_types):
+        return True
+
+    @staticmethod
+    def _pick(start_mode):
+        return "source_existing" if str(start_mode) == "existing_video" else "source"
+
+    def check_lazy_status(self, start_mode=None, **kw):
+        name = self._pick(start_mode)              # only the source this chain really starts from is ever made
+        return [name] if name in kw and kw[name] is None else []
+
+    def run(self, settings, pack, shot, model, latent, source=None, source_existing=None, start_mode=None,
+            shot_existing=1, state=None, carried=None):
+        s = json.loads(settings)
+        want = int(s["source_clip"])
+        latent, n = _locked_start(latent)
+        if pack == "Context Loop":
+            shot = int(state["index"])
+            if not carried:
+                print(f"[{WHO}] scene {shot} carries nothing from the scene before (scene 1, or a cut) - passed through")
+                return (model, latent)
+            if any("drift_control" in str(k) for k in latent):
+                _stop(f"scene {shot} is on one of Context Loop's Drift-Control modes, which loosens the held frames "
+                      "itself. Set the scene to Hard AV or Soft AV; context_noise_fade \"ethanfel\" here is the same recipe.")
+            if n < 1:
+                shots = (state.get("plan") or {}).get("shots") or []
+                length = shots[shot - 1].get("context_length") if shot <= len(shots) else None
+                if length is not None and str(length).strip() == "0":
+                    print(f"[{WHO}] scene {shot} carries only sound - passed through")
+                    return (model, latent)
+                _stop(f"scene {shot} is on one of Context Loop's Guide modes, which doesn't hold any frames inside the "
+                      "latent. Set the scene (or the whole plan) to Hard AV or Soft AV and run again.")
+        else:
+            if self._pick(start_mode) == "source_existing":
+                shot, source = int(shot_existing), source_existing
+            if n < 1:
+                print(f"[{WHO}] clip {shot} holds nothing from a clip before it - passed through")
+                return (model, latent)
+        if int(shot) <= want:
+            print(f"[{WHO}] clip {shot} is the source clip (clip {want}) or earlier - passed through")
+            return (model, latent)
+        if pack == "Context Loop":
+            source = _loop_clip(state, want)
+        if source is None:
+            _stop(f"could not find clip {want}. Check that every clip's latent is wired to the next one.")
+        video, src = _video_of(latent), _video_of(source)
+        if src.ndim != 5 or src.shape[1] != video.shape[1] or src.shape[3:] != video.shape[3:]:
+            _stop(f"clip {want} is {tuple(src.shape)}, this clip {tuple(video.shape)}. The source clip has to be the "
+                  "same size.")
+        print(f"[{WHO}] {pack}: {n} held latents found from the lock")
+        out, m = _protect(latent, model, s, 0, n, source, int(shot))
+        return (m, out)
+
+
 class GeiruMotionContextAdapter:
     CATEGORY = "Geiru Context Suite"
     RETURN_TYPES = ("MODEL", "LATENT")
@@ -442,7 +739,7 @@ class GeiruMotionContextAdapter:
                 "model": ("MODEL", {"lazy": True, "tooltip": "The model, on its way to the guider / sampler."}),
                 "latent": ("LATENT", {"lazy": True, "tooltip": "H3 Motion Context's latent output."}),
             },
-            "hidden": {"graph": "PROMPT", "unique_id": "UNIQUE_ID"},
+            "hidden": {"graph": "PROMPT", "unique_id": "UNIQUE_ID", "dyn": "DYNPROMPT"},
         }
 
     # The model and latent are only asked for when something in this run is wired to this node's outputs, so the
@@ -456,7 +753,7 @@ class GeiruMotionContextAdapter:
             me = str(unique_id)
             used = any(isinstance(v, (list, tuple)) and len(v) == 2 and str(v[0]) == me and int(v[1]) in (0, 1)
                        for node in (graph or {}).values() for v in (node.get("inputs") or {}).values())
-            if not graph:
+            if not graph or me not in graph:        # no graph, or a copy of this node made by a loop
                 used = True
         except Exception:
             used = True
@@ -505,7 +802,7 @@ class GeiruMotionContextAdapter:
 
     def adapt(self, geiru_protection=True, degradation_protection="MC and Upscale", source_clip=1,
               keystone_attention=10.0, block_mode="lighting blocks", blocks=LIGHTING_BLOCKS, head_chunks=0, context_noise=1.0,
-              context_noise_fade="linear", capstone="off", model=None, latent=None, graph=None, unique_id=None):
+              context_noise_fade="linear", capstone="off", model=None, latent=None, graph=None, unique_id=None, dyn=None):
         s = _settings(geiru_protection, degradation_protection, source_clip, keystone_attention, block_mode, blocks,
                       head_chunks, context_noise, context_noise_fade, capstone)
         # this node's settings by name, as they go into the clip's record for H3 Chain Upscale
@@ -526,6 +823,9 @@ class GeiruMotionContextAdapter:
 
         note = _note_of(latent)[1]
         if not isinstance(note, dict):
+            other = _other_pack(dyn, unique_id, latent, model, s)
+            if other is not None:
+                return other
             _stop("this latent does not come from H3 Motion Context 0.9 or newer. Wire H3 Motion Context's "
                   "latent output into this node (and update Motion Context if it is older than 0.9).")
         if not note.get("context"):
@@ -563,37 +863,7 @@ class GeiruMotionContextAdapter:
             _stop(f"clip {s['source_clip']} is {tuple(src_video.shape)}, this clip {tuple(video.shape)}. The source "
                   "clip has to be the same size.")
 
-        out = dict(latent)
-        out["geiru_protection"] = True
-        out["geiru_held_latents"] = nodes._held_list(latent, d0, n)     # what Keystone Attention counts as context
-        m = model
-        if s["noise"] > 0.0:
-            cn = _suite("clown_context_noise")
-            out, m = cn.H3ClownContextNoise().noise(out, True, s["noise"], s["fade"], True, m)
-        kf = _suite("clown_keyframe")
-        back = None
-        if s["keystone"]:
-            out, m = kf.H3ClownKeyframe().graft(out, True, keyframe=src, shot_number=int(shot),
-                                                placement="keystone front", model=m, source_clip=s["source_clip"])
-        if s["capstone"] >= 0:
-            cap_i = _capstone_index(src_video.shape[2])
-            if cap_i > 0 and _capstone_index(video.shape[2]) > 0:
-                back = src_video[:1, :, cap_i:cap_i + 1].clone()
-                out = dict(out)
-                out["clown_keyframe_back"] = back                        # Keystone Attention counts it too
-                m = kf._set_tack(m, back, s["capstone"], WHO)
-                print(f"[{WHO}] capstone (clip {s['source_clip']} latent {cap_i}) tacked onto the back from step "
-                      f"{s['capstone'] + 1}")
-        if abs(s["balance"] - 1.0) > 1e-6:
-            ka = _suite("keystone_attention")
-            m = ka.GeiruKeystoneAttention().patch(m, out, s["balance"], s["block_mode"], s["blocks"], True,
-                                                  "context slice", s["head_chunks"])[0]
-        # the latent goes on with the held frames fully locked; the model puts the loosened lock (Context Noise)
-        # on while a pass runs, and shows the keystone again on a later pass (a refine pass) it is wired into
-        keystone_ref = _video_of(out)[:1, :, 0:1].clone() if s["keystone"] else None
-        out, loose = _relock(out, d0, n)
-        m = _gate(m, loose, keystone_ref, back)
-        print(f"[{WHO}] clip {shot}: protected (source clip {s['source_clip']}, held latents {d0}..{d0 + n - 1})")
+        out, m = _protect(latent, model, s, d0, n, src, int(shot))
         return (m, _with_record(out, raw))
 
     @staticmethod
@@ -617,5 +887,6 @@ class GeiruMotionContextAdapter:
 NODE_ID = "GeiruMotionContextAdapter"      # this node's name in ComfyUI; what a clip's record names
 DEFAULTS = {n: v[1]["default"] for n, v in GeiruMotionContextAdapter.INPUT_TYPES()["required"].items()}
 
-NODE_CLASS_MAPPINGS = {NODE_ID: GeiruMotionContextAdapter}
-NODE_DISPLAY_NAME_MAPPINGS = {NODE_ID: "Geiru Motion Context Adapter"}
+NODE_CLASS_MAPPINGS = {NODE_ID: GeiruMotionContextAdapter, HELPER_ID: GeiruMotionContextAdapterHelper}
+NODE_DISPLAY_NAME_MAPPINGS = {NODE_ID: "Geiru Motion Context Adapter",
+                              HELPER_ID: "Geiru Motion Context Adapter Helper (internal)"}
