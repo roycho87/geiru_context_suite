@@ -28,7 +28,7 @@ Most important first. Everything is under the **Geiru Context Suite** category.
 | **Geiru Keystone** | Puts clip 1's first frame (the keystone) into every shot. |
 | **Geiru Keystone Attention** | Makes the keystone pull harder than the carried frames on the lighting blocks, holding clip 1's brightness. |
 | **Geiru Context Noise** | ethanfel's context noise on the held frames, so H3 doesn't copy them too exactly. |
-| **Geiru Motion Context Adapter** | Adds the degradation protection to NikoDemon80's H3 Motion Context chains and Chain Upscale, from one node. |
+| **Geiru Motion Context Adapter** | Adds the degradation protection to NikoDemon80's H3 Motion Context chains and Chain Upscale, from one node. Also works with seitanism's MultiRef and ethanfel's Context Loop. |
 | **Geiru Upscale** | Upscales each clip of a chain right after it's saved, with its degradation protection, and continues from the last upscaled clip by itself. |
 | **Geiru Upscale LoRA** | Optional, for Geiru Upscale: a LoRA for the upscale only, on just the steps you pick. |
 | **Geiru Protection Override** | Optional, for Geiru Upscale: see each clip's protection settings while it upscales, or use your own. |
@@ -121,6 +121,15 @@ A node in this suite that gives NikoDemon80's [H3 Motion Context](https://github
 
 Motion Context has to be on **masked** hold. The adapter stops with an error that says what to fix if it isn't, or if anything else is wired wrong, so a render never quietly comes out unprotected.
 
+**Also works with MultiRef and Context Loop.** Same node, same settings, same wiring: the pack's context node → the adapter's `latent` → the sampler, and the model through the adapter. If the adapter doesn't find Motion Context, it looks for one of these nodes and counts the frames that are fully locked at the start of the clip.
+
+| Pack | Wire it to | Notes |
+|---|---|---|
+| seitanism's [MultiRef](https://github.com/seitanism/ComfyUI-H3-Motion-Context-MultiRef) | H3 Start Masked Context, H3 Generated AV Masked Context or H3 Song Audio + Masked Video Context | One adapter per continued clip. |
+| ethanfel's [Context Loop](https://github.com/ethanfel/ComfyUI-MiniMaxH3-Context-Loop) | MiniMax H3 Context Loop Context | One adapter, inside the loop. Scenes have to be on **Hard AV** or **Soft AV**. Guide, the default, doesn't lock any frames. For context noise, use the adapter's (`context_noise_fade` has an `ethanfel` choice) instead of Drift-Control. |
+
+These two are new and haven't been run in a full render yet. If something breaks, please open an issue. The Chain Upscale protection below is only for H3 Motion Context.
+
 **Refine pass:** the wire decides. Send the adapter's `model` to the refine too and the refine is protected. Send it the model from before the adapter and the refine runs plain. The held frames come back exactly as they were either way.
 
 **Chain Upscale:** to get upscale protection, the adapter needs to be in the upscale workflow (wired or not), with `geiru_protection` on and set to **MC and Upscale** or **Upscale Only**.
@@ -138,7 +147,7 @@ Motion Context has to be on **masked** hold. The adapter stops with an error tha
 | `keystone_attention` | How much harder the keystone pulls. 10 (default); 1 = off. |
 | `block_mode` / `blocks` | `lighting blocks`, or `custom blocks` with your own list. |
 | `head_chunks` | Memory use for keystone attention. 0 = auto. Same result either way. |
-| `context_noise` / `context_noise_fade` | Context noise on the held frames. 1.0 (default); 0 = off. |
+| `context_noise` / `context_noise_fade` | Context noise on the held frames. 1.0 (default); 0 = off. Fade: linear (default), ease or ethanfel. |
 | `capstone` | off (default), or the step the source clip's last frame comes in at the back. |
 
 The first clip, and every clip up to `source_clip`, passes through untouched.
