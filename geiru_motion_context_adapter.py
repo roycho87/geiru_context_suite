@@ -54,7 +54,7 @@ SETTINGS = ["geiru_protection", "degradation_protection", "source_clip", "keysto
             "head_chunks", "context_noise", "context_noise_fade", "capstone"]
 LIGHTING_BLOCKS = "31-33, 36-44, 47"
 BLOCK_MODES = ["lighting blocks", "custom blocks"]
-FADES = ["linear", "ease"]
+FADES = ["linear", "ease", "ethanfel"]                # the same as Geiru Context Noise
 CAPSTONE = ["off"] + [str(i) for i in range(0, 51)]   # off, or the step it comes in
 MC_NODE = "MiniMaxH3MotionContext"
 MC_LOAD = "MiniMaxH3MotionContextLoadLatent"
@@ -91,12 +91,11 @@ def _video_of(latent):
 def _ramp(held, strength, fade):
     """{latent index: mask value} for Context Noise: most noise at the start of the held context, none at the
     join. The same ramp Geiru Context Noise uses."""
+    weight = _suite("clown_context_noise")._weight
     n = len(held)
     out = {}
     for i, t in enumerate(held):
-        pos = i / max(1, n - 1)
-        w = (1.0 - pos) if fade == "linear" else (1.0 - pos) ** 2
-        m = float(strength) * w
+        m = float(strength) * weight(i, n, fade)
         if m > 0.0:
             out[int(t)] = m
     return out
@@ -323,6 +322,8 @@ class _UpscaleGuard:
             self.cap = src[:1, :, cap_i:cap_i + 1].clone()
         if float(s["noise"]) > 0.0 and k > 1:
             self.ramp = _ramp(list(range(1, k)), s["noise"], s["fade"])
+            if self.ramp and s["fade"] == "ethanfel":
+                model = _suite("clown_context_noise")._matched_noise(model, self.ramp)
         parts = []
         if slots:
             parts.append(f"keystone (clip {s['source_clip']} latent 0) shown in latent 0")
@@ -428,7 +429,9 @@ class GeiruMotionContextAdapter:
                 "context_noise_fade": (FADES, {"default": "linear",
                     "tooltip": "How the context noise fades from the first held latent to none at the join. "
                                "linear = an even fade. ease = drops off faster, so the frames nearer the join "
-                               "get less noise."}),
+                               "get less noise. ethanfel = his drift_control recipe: full on the held frames, "
+                               "stepping down over the last 4 latents, and scaled every step by the next noise "
+                               "level."}),
                 "capstone": (CAPSTONE, {"default": "off",
                     "tooltip": "off, or the step the capstone (the source clip's last single-frame latent) comes "
                                "in at the back of the clip: 0 = from the start, 4 = after 4 steps (the usual "

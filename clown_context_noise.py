@@ -13,6 +13,10 @@ H3 already supports this through partial masks: a mask value m puts a held row a
 model is told so too), and the sampler mixes it with the clean latent by the same amount. So this node just sets the
 held latents' mask values on a ramp. After sampling, the real held latents are put back, so the join lines up.
 
+fade = ethanfel is his whole drift_control recipe, the same as in Geiru Hybrid Windows: the noise stays full across the
+held frames, steps down over the last 4 latents (0.75, 0.5, 0.25, 0), and at every step is also scaled by the next noise
+level / the current one. That scaling happens on the model, so that choice needs the model plugged through.
+
 Wire it after Geiru Context (and before Geiru Keystone, which keeps latent 0 clean and locked), and plug the model
 through so the real latents can be put back. Geiru Context's degradation_protection switch turns it on and off.
 """
@@ -23,6 +27,55 @@ from .clown_keyframe import _add_restore
 
 CATEGORY = "Geiru Context Suite"
 WHO = "Geiru Context Noise"
+FADES = ["linear", "ease", "ethanfel"]
+
+
+def _weight(i, n, fade):
+    """How much noise the i-th of n held latents gets: 1 at the start of the held context, 0 at the join."""
+    if fade == "ethanfel":                            # his drift_control: full, then .75 / .5 / .25 / 0 over the last 4
+        return min(1.0, (n - 1 - i) / 4.0)
+    pos = i / max(1, n - 1)
+    return (1.0 - pos) if fade == "linear" else (1.0 - pos) ** 2
+
+
+def _matched_noise(model, latents):
+    """ethanfel's matched_noise_ratio: at every step the noise on these held latents is scaled by next sigma / current
+    sigma. Latents that are locked for a pass (mask 0) stay locked."""
+    if model is None or not latents:
+        return model
+    import comfy.utils
+    latents = sorted(int(t) for t in latents)
+    m = model.clone()
+    prev = m.model_options.get("denoise_mask_function")
+
+    def fn(sigma, mask, extra_options):
+        if prev is not None:
+            mask = prev(sigma, mask, extra_options)
+        sigmas = extra_options.get("sigmas")
+        obj, shapes = extra_options.get("model"), None
+        for _ in range(4):
+            shapes = getattr(obj, "latent_shapes", None)
+            if shapes or obj is None:
+                break
+            obj = getattr(obj, "inner_model", None)
+        if sigmas is None:
+            return mask
+        multi = bool(shapes) and len(shapes) > 1
+        if not multi and mask.ndim != 5:
+            return mask
+        sg, now = sigmas.float().cpu(), float(torch.as_tensor(sigma).flatten()[0])
+        i = int(torch.argmin((sg - now).abs()))
+        nxt = float(sg[i + 1]) if i + 1 < len(sg) else 0.0
+        ratio = max(0.0, min(1.0, nxt / now)) if now > 0 else 0.0
+        parts = [p.clone() for p in comfy.utils.unpack_latents(mask, shapes)] if multi else [mask.clone()]
+        video = max(parts, key=lambda p: p.ndim)
+        for t in latents:
+            if t < video.shape[2]:
+                video[:, :, t] *= ratio
+        return comfy.utils.pack_latents(parts)[0] if multi else parts[0]
+
+    m.model_options["denoise_mask_function"] = fn
+    return m
 
 
 def _ramp(latent, strength, skip_first, shape):
@@ -48,9 +101,7 @@ def _ramp(latent, strength, skip_first, shape):
     originals = dict(latent.get("clown_keyframe_originals") or {})
     values = {}
     for i, t in enumerate(held):
-        pos = i / max(1, n - 1)                       # 0 at the start of the held context, 1 at its end (the join)
-        w = (1.0 - pos) if shape == "linear" else (1.0 - pos) ** 2
-        m = float(strength) * w
+        m = float(strength) * _weight(i, n, shape)    # most at the start of the held context, none at its end (the join)
         if m <= 0.0:
             continue
         vm[:, :, t:t + 1] = m
@@ -81,7 +132,11 @@ class H3ClownContextNoise:
                 "strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.05,
                                        "tooltip": "How much of the current noise the first held latent gets (1 = the "
                                                   "same noise level as the new frames). Fades to 0 at the join."}),
-                "fade": (["linear", "ease"], {"default": "linear"}),
+                "fade": (FADES, {"default": "linear",
+                                 "tooltip": "How the noise fades to clean at the join. linear = an even fade. ease = drops "
+                                            "off faster near the start. ethanfel = his drift_control recipe: full on the "
+                                            "held frames, stepping down over the last 4 latents, and scaled every step by "
+                                            "the next noise level. ethanfel needs the model plugged through."}),
                 "skip_first": ("BOOLEAN", {"default": True,
                                            "tooltip": "Leave latent 0 alone (for Geiru Keystone's clean frame 0)."}),
             },
@@ -101,7 +156,12 @@ class H3ClownContextNoise:
         if not values:
             print(f"[{WHO}] nothing held (first shot?) - latent passed through")
             return (latent, model)
-        print(f"[{WHO}] held latents get part of the current noise: {values} (fading to clean at the join)"
+        if fade == "ethanfel":
+            if model is None:
+                raise ValueError(f"{WHO}: fade is set to ethanfel, which works on the model at every step. Plug the model "
+                                 "through this node, or pick linear or ease.")
+            model = _matched_noise(model, values)
+        print(f"[{WHO}] held latents get part of the current noise: {values} ({fade}, fading to clean at the join)"
               + ("" if model is not None else " - plug the model through to put the real ones back"))
         return (out, _add_restore(model, out, WHO))
 
