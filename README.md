@@ -106,7 +106,13 @@ Put it on the model line right before the guider and plug Keystone's `av_latent`
 
 ## Geiru Context Noise
 
-ethanfel's context noise on Geiru Context's held frames: most noise at the start of the held context, none at the join, so H3 reads the context instead of copying it. Strength 1.0, fade linear.
+ethanfel's context noise on Geiru Context's held frames: most noise at the start of the held context, none at the join, so H3 reads the context instead of copying it. Strength 1.0 (default).
+
+`fade` sets how the noise drops to none at the join:
+
+- **linear** (default): an even fade.
+- **ease**: drops off faster near the start.
+- **ethanfel**: his own recipe. The noise stays full, then steps down over the last 4 latents, and is scaled at every step. It needs the model plugged through this node.
 
 ## Geiru Motion Context Adapter
 
