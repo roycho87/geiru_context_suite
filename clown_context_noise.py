@@ -78,6 +78,21 @@ def _matched_noise(model, latents):
     return m
 
 
+def _context_latents(latent):
+    """The video latents Geiru Context held from the last clip, as a set (empty on the first shot). None when Geiru
+    Context isn't in front: then every locked frame counts as held, as before."""
+    if not isinstance(latent, dict) or "geiru_held" not in latent:
+        return None
+    if not latent["geiru_held"]:
+        return set()
+    hm = latent.get("geiru_held_map")
+    if isinstance(hm, dict):
+        d0 = int(hm.get("dst", 0))
+        return set(range(d0, d0 + int(hm.get("n", 0) or 0)))
+    note = latent.get("geiru_held_latents")
+    return None if note is None else set(int(i) for i in note)
+
+
 def _ramp(latent, strength, skip_first, shape):
     samples = latent["samples"]
     packed = NestedTensor is not None and isinstance(samples, NestedTensor)
@@ -92,6 +107,9 @@ def _ramp(latent, strength, skip_first, shape):
         return latent, {}
     T = int(video.shape[2])
     held = [t for t in range(T) if float(vm[:, :, t:t + 1].max()) < 0.5]
+    context = _context_latents(latent)
+    if context is not None:                           # other locked frames (a masked video's kept frames) are left alone
+        held = [t for t in held if t in context]
     if skip_first and held and held[0] == 0:
         held = held[1:]
     if not held:
