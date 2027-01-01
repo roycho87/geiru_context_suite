@@ -112,6 +112,50 @@ def plan_segments(first, steps, loras, one_by_one):
     return out
 
 
+def segment_shift(loras, on):
+    """The video shift the LoRAs in this stretch of steps ask for. 0 = none does, the model keeps its own."""
+    want = {}
+    for i in on:
+        v = float(loras[i].get("shift") or 0.0)
+        if v > 0:
+            want.setdefault(v, loras[i]["name"])
+    if len(want) > 1:
+        raise ValueError(f"{UP}: two LoRAs on the same step ask for different shifts ("
+                         + ", ".join(f"{n}: {v:g}" for v, n in want.items())
+                         + "). A step has one shift. Give them the same one, or set one of them to 0.")
+    return next(iter(want), 0.0)
+
+
+def shifted_model(model, shift):
+    """The model with this video shift. The sound keeps the shift it has."""
+    from comfy_extras.nodes_minimax_h3 import MiniMaxH3SigmaShift
+    audio = getattr(model.get_model_object("model_sampling"), "audio_shift", None)
+    return MiniMaxH3SigmaShift.execute(model, float(shift), 3.0 if audio is None else float(audio)).args[0]
+
+
+def _schedule(model, scheduler, steps):
+    sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), scheduler, steps).cpu()
+    if len(sigmas) - 1 < steps:
+        raise ValueError(f"{UP}: the {scheduler} scheduler gave {len(sigmas) - 1} steps instead of {steps}. "
+                         "Pick another scheduler.")
+    return sigmas
+
+
+def mix_sigmas(sigmas, first, segments, shifts, by_shift):
+    """Every step starts at the noise level its own shift gives it, and ends where the next step starts, so the calls
+    join up with no jump in noise. by_shift: shift -> the whole schedule with that shift."""
+    out = sigmas.clone()
+    for (a, b, _), shift in zip(segments, shifts):
+        if shift:
+            out[a:b] = by_shift[shift][a:b]
+    for s in range(first, len(out) - 1):
+        if not float(out[s + 1]) < float(out[s]):
+            raise ValueError(f"{UP}: with these shifts step {s + 2} would start with more noise ({float(out[s + 1]):.2f}) "
+                             f"than step {s + 1} ({float(out[s]):.2f}). Bring the shifts closer together, or use the "
+                             "same shift on both steps.")
+    return out
+
+
 # ===========================================================================
 # the saved clip and its notes
 # ===========================================================================
@@ -358,10 +402,7 @@ def redraw(model, cond, video, audio, sampler_name, scheduler, steps, redraw_ste
     steps = int(steps)
     redraw_steps = max(1, min(int(redraw_steps), steps))
     first = steps - redraw_steps
-    sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), scheduler, steps).cpu()
-    if len(sigmas) - 1 < steps:
-        raise ValueError(f"{UP}: the {scheduler} scheduler gave {len(sigmas) - 1} steps instead of {steps}. "
-                         "Pick another scheduler.")
+    sigmas = _schedule(model, scheduler, steps)
 
     # tiles (one when tiling is off)
     whole = tokens_per_forward(w * 16, h * 16, t)
@@ -391,6 +432,14 @@ def redraw(model, cond, video, audio, sampler_name, scheduler, steps, redraw_ste
 
     segments = plan_segments(first, steps, loras, len(tiles) > 1)
     used = {i for s in segments for i in s[2]}
+    shifts = [segment_shift(loras, on) for _, _, on in segments]
+    if any(shifts):
+        by_shift = {v: _schedule(shifted_model(model, v), scheduler, steps) for v in set(shifts) if v}
+        sigmas = mix_sigmas(sigmas, first, segments, shifts, by_shift)
+        for (a, b, _), v in zip(segments, shifts):
+            for k in range(a, b):
+                print(f"[{UP}] step {k + 1}: shift {f'{v:g}' if v else 'from the model'}, starts at "
+                      f"{float(sigmas[k]):.3f} noise")
     for i, l in enumerate(loras):
         if i in used:
             on = [s + 1 for a, b, k in segments if i in k for s in range(a, b)]
@@ -417,10 +466,10 @@ def redraw(model, cond, video, audio, sampler_name, scheduler, steps, redraw_ste
         x[:, :, :n_hold] = held
     lora_models = {}
     last_model = model
-    for a, b, on in segments:
+    for (a, b, on), shift in zip(segments, shifts):
         base = lora_models.get(on)
         if base is None:
-            base = model
+            base = shifted_model(model, shift) if shift else model
             for i in on:
                 base, _ = comfy.sd.load_lora_for_models(base, None, loras[i]["file"], loras[i]["strength"], 0)
             if locked and prot["keystone_attention"]:
@@ -712,9 +761,16 @@ class GeiruUpscaleLora:
                     "that's 7 and 8. With redraw_steps 4 it's 5 to 8. A LoRA set to a step that isn't redrawn does "
                     "nothing (the console says so)."}),
             },
-            "optional": {"upscale_loras": ("GEIRU_UPSCALE_LORAS", {"tooltip":
-                "To use more than one LoRA, plug another Geiru Upscale LoRA in here. Each one keeps its own strength and "
-                "steps. Leave it empty on the first one."})},
+            "optional": {
+                "upscale_loras": ("GEIRU_UPSCALE_LORAS", {"tooltip":
+                    "To use more than one LoRA, plug another Geiru Upscale LoRA in here. Each one keeps its own strength, "
+                    "steps and shift. Leave it empty on the first one."}),
+                "video_shift": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "tooltip":
+                    "The video shift on the steps this LoRA is used on. Every other step keeps the model's own shift.\n"
+                    "0 = don't change it (H3's own is 12).\n\n"
+                    "Use the shift the LoRA's maker recommends. A lower shift also starts those steps with less noise, so "
+                    "the redraw is lighter. Two LoRAs on the same step need the same shift, or 0 on one of them."}),
+            },
         }
 
     @classmethod
@@ -726,9 +782,9 @@ class GeiruUpscaleLora:
             return str(e)
         return True
 
-    def add(self, lora_name, strength, use_on_steps, upscale_loras=None):
+    def add(self, lora_name, strength, use_on_steps, upscale_loras=None, video_shift=0.0):
         return (list(upscale_loras or []) + [{"name": lora_name, "strength": float(strength),
-                                              "text": str(use_on_steps)}],)
+                                              "text": str(use_on_steps), "shift": float(video_shift or 0.0)}],)
 
 
 # ===========================================================================
